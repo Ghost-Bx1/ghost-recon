@@ -81,7 +81,7 @@ try:
 except ImportError:
     DNS_OK = False
 
-VERSAO = "3.0.0"
+VERSAO = "3.1.0"
 
 
 def _utcnow():
@@ -2471,639 +2471,449 @@ def passive_dns(dominio, vt_key=None, verbose=False):
 
 def gerar_relatorio_html(resultados, output_file):  # noqa: C901
     import json as _json
-    alvo = resultados.get("alvo", "")
-    ts   = resultados.get("timestamp", "")
-    versao = resultados.get("versao", VERSAO)
+    alvo    = resultados.get("alvo", "")
+    ts      = resultados.get("timestamp", "")
+    versao  = resultados.get("versao", VERSAO)
 
-    # --- Build graph nodes + links ---
-    nodes = []
-    links = []
-    nid = 0
+    # -- Collect all findings --
+    todos_achados = []
+    def _add_achados(modulo, source):
+        for a in source:
+            a2 = dict(a); a2.setdefault("modulo", modulo); todos_achados.append(a2)
 
+    for mod_key, mod_name in [
+        ("cms_vulns", "CMS Vulns"), ("services_cve", "Service CVE"),
+        ("ssl_deep", "SSL Deep"), ("api", "API Discovery"),
+        ("vuln_web", "Web Vulns"), ("dns_deep", "DNS Deep"),
+    ]:
+        if mod_key in resultados:
+            _add_achados(mod_name, resultados[mod_key].get("achados", []))
+
+    if "cms_vulns" in resultados:
+        for pv in resultados["cms_vulns"].get("plugins_vulneraveis", []):
+            todos_achados.append({
+                "titulo": f"{pv.get('cve','?')}: {pv.get('plugin','?')} - {pv.get('tipo','?')}",
+                "severity": "critica" if pv.get("cvss",0) >= 9 else "alta" if pv.get("cvss",0) >= 7 else "media",
+                "cve": pv.get("cve",""), "cvss": pv.get("cvss",0),
+                "descricao": pv.get("descricao",""),
+                "remediacao": f"Atualizar plugin {pv.get('plugin','')}",
+                "modulo": "CMS Plugins",
+            })
+
+    sev_map = {"critica": 10, "alta": 7, "media": 4, "baixa": 1}
+    risk_score = min(100, sum(sev_map.get(a.get("severity",""), 0) for a in todos_achados))
+    risk_level = "CRITICO" if risk_score >= 60 else "ALTO" if risk_score >= 30 else "MEDIO" if risk_score >= 10 else "BAIXO"
+    n_critico = sum(1 for a in todos_achados if a.get("severity") == "critica")
+    n_alta    = sum(1 for a in todos_achados if a.get("severity") == "alta")
+    n_media   = sum(1 for a in todos_achados if a.get("severity") == "media")
+    n_baixa   = sum(1 for a in todos_achados if a.get("severity") == "baixa")
+
+    # -- Graph --
+    nodes = []; links = []; nid = 0
     def _node(label, tipo, extra=""):
         nonlocal nid
         n = {"id": nid, "label": label[:60], "type": tipo, "extra": extra}
-        nodes.append(n)
-        nid += 1
-        return n["id"]
-
+        nodes.append(n); nid += 1; return n["id"]
     def _link(src, dst, rel=""):
         links.append({"source": src, "target": dst, "label": rel})
 
     root_id = _node(alvo, "domain")
-
-    # DNS
     if "dns" in resultados:
         regs = resultados["dns"].get("registros", {})
-        for ip in regs.get("A", [])[:6]:
-            iid = _node(ip, "ip")
-            _link(root_id, iid, "A")
-        for ns in regs.get("NS", [])[:4]:
-            nns = _node(ns, "dns")
-            _link(root_id, nns, "NS")
-        for mx in regs.get("MX", [])[:4]:
-            mxn = _node(mx, "dns")
-            _link(root_id, mxn, "MX")
-        for txt in regs.get("TXT", [])[:3]:
-            tn = _node(txt[:40], "txt")
-            _link(root_id, tn, "TXT")
-
-    # ASN
-    if "asn" in resultados:
-        d = resultados["asn"]
-        asn_val = d.get("asn", "")
-        org_val = d.get("org", "")
-        if asn_val:
-            aid = _node(asn_val, "asn", org_val)
-            _link(root_id, aid, "ASN")
-        if org_val and asn_val:
-            oid = _node(org_val, "org")
-            _link(aid, oid, "org")
-
-    # Subdomains
-    if "subdomains" in resultados:
-        for s in resultados["subdomains"].get("encontrados", [])[:20]:
-            sid = _node(s["subdomain"], "subdomain")
-            _link(root_id, sid, "sub")
-            for ip in s.get("ips", [])[:2]:
-                iid = _node(ip, "ip")
-                _link(sid, iid, "A")
-
-    # CT Logs subdomains
-    if "ct_logs" in resultados:
-        for sub in resultados["ct_logs"].get("subdomains_ct", [])[:15]:
-            already = any(n["label"] == sub for n in nodes)
-            if not already:
-                sid = _node(sub, "subdomain")
-                _link(root_id, sid, "CT")
-
-    # Ports / Services
-    if "portas" in resultados:
-        for p in resultados["portas"].get("abertas", [])[:12]:
-            lbl = f"{p['porta']}/{p.get('servico','?')}"
-            pid = _node(lbl, "service", p.get("banner", "")[:50])
-            _link(root_id, pid, "port")
-
-    # Technologies
+        for ip in regs.get("A", [])[:6]:    _link(root_id, _node(ip, "ip"), "A")
+        for ns in regs.get("NS", [])[:4]:   _link(root_id, _node(ns, "ns"), "NS")
+        for mx in regs.get("MX", [])[:4]:   _link(root_id, _node(mx, "mx"), "MX")
+        for c  in regs.get("CNAME", [])[:3]:_link(root_id, _node(c, "cname"), "CNAME")
+        for t  in regs.get("TXT", [])[:3]:  _link(root_id, _node(t[:40], "txt"), "TXT")
     if "http" in resultados:
-        for t in resultados["http"].get("tecnologias", [])[:8]:
-            tid = _node(t, "tech")
-            _link(root_id, tid, "tech")
-        wafs = resultados["http"].get("waf", [])
-        for w in wafs[:3]:
-            wid = _node(w.get("nome", "WAF"), "waf")
-            _link(root_id, wid, "WAF")
-
-    # Cloud
-    if "cloud" in resultados:
-        prov = resultados["cloud"].get("provedor")
-        if prov and prov != "Desconhecido":
-            cid = _node(prov, "cloud")
-            _link(root_id, cid, "hosted")
-
-    # Email
-    if "email" in resultados:
-        mx_prov = resultados["email"].get("mx_provider")
-        if mx_prov:
-            eid = _node(mx_prov, "email")
-            _link(root_id, eid, "MX")
-
-    # CVEs / Shodan
-    if "shodan" in resultados:
-        for cve in resultados["shodan"].get("cves", [])[:6]:
-            cveid = _node(cve, "cve")
-            _link(root_id, cveid, "CVE")
-    if "internetdb" in resultados:
-        for cve in resultados["internetdb"].get("cves", [])[:6]:
-            if not any(n["label"] == cve for n in nodes):
-                cveid = _node(cve, "cve")
-                _link(root_id, cveid, "CVE")
-
-    # GraphQL
-    if "graphql" in resultados:
-        for ep in resultados["graphql"].get("endpoints_encontrados", [])[:5]:
-            gid = _node(ep, "graphql")
-            _link(root_id, gid, "GraphQL")
-
-    # Source Maps
-    if "sourcemaps" in resultados:
-        for m in resultados["sourcemaps"].get("mapas_encontrados", [])[:5]:
-            path = m.get("url", m.get("path", ""))[:50]
-            smid = _node(path, "sourcemap")
-            _link(root_id, smid, "srcmap")
-
-    graph_data = _json.dumps({"nodes": nodes, "links": links}, ensure_ascii=False)
-
-    # --- Build findings cards ---
-    achados_html = ""
-
-    def _card(titulo, severidade, corpo, tags=""):
-        sev_class = {"alta": "sev-alta", "media": "sev-media", "baixa": "sev-baixa"}.get(severidade, "sev-info")
-        sev_label = {"alta": "ALTA", "media": "MEDIA", "baixa": "BAIXA"}.get(severidade, "INFO")
-        return (f"<div class='finding-card {sev_class}'>"
-                f"<div class='finding-header'><span class='finding-title'>{titulo}</span>"
-                f"<span class='sev-badge {sev_class}'>{sev_label}</span></div>"
-                f"<div class='finding-body'>{corpo}</div>"
-                + (f"<div class='finding-tags'>{tags}</div>" if tags else "")
-                + "</div>")
-
-    def _tag(t):
-        return f"<span class='tag'>{t}</span>"
-
-    # SSL issues
+        for tech in resultados["http"].get("tecnologias", [])[:8]:
+            _link(root_id, _node(str(tech)[:40], "tech"), "tech")
+        srv = resultados["http"].get("servidor", "")
+        if srv: _link(root_id, _node(srv[:40], "server"), "server")
     if "ssl" in resultados:
-        ssl_d = resultados["ssl"]
-        avisos = ssl_d.get("avisos", [])
-        for av in avisos:
-            achados_html += _card("SSL/TLS - Aviso", "media", av, _tag("SSL") + _tag("TLS"))
-        cert = ssl_d.get("certificado", {})
-        dias = cert.get("dias_restantes", 999)
-        if isinstance(dias, int) and dias < 30:
-            achados_html += _card("Certificado expirando", "alta",
-                f"Certificado expira em <b>{dias}</b> dias ({cert.get('valido_ate','')})",
-                _tag("SSL") + _tag("Expirado"))
+        cert = resultados["ssl"].get("cert", {})
+        cn = cert.get("cn", "")
+        if cn: _link(root_id, _node(cn, "cert"), "SSL")
+        for san in cert.get("sans", [])[:5]: _link(root_id, _node(san, "san"), "SAN")
+    if "subdominios" in resultados:
+        for sub in resultados["subdominios"].get("encontrados", [])[:10]:
+            _link(root_id, _node(str(sub)[:40], "subdomain"), "sub")
+    if "portas" in resultados:
+        for entry in resultados["portas"].get("abertas", [])[:8]:
+            p = entry.get("porta",""); sv = entry.get("servico","")
+            _link(root_id, _node(f":{p} {sv}".strip(), "port"), "port")
+    if "api" in resultados:
+        for ep in resultados["api"].get("endpoints", [])[:6]:
+            _link(root_id, _node(ep.get("path","")[:40], "api"), "API")
+    if "cms_vulns" in resultados and resultados["cms_vulns"].get("cms"):
+        _link(root_id, _node(resultados["cms_vulns"]["cms"], "cms"), "CMS")
 
-    # Security headers
-    if "http" in resultados:
-        seg = resultados["http"].get("seguranca", {}) or {}
-        ausentes = seg.get("ausentes", [])
-        score = seg.get("score_pct", 100)
-        if ausentes:
-            sev = "alta" if score < 40 else "media"
-            achados_html += _card("Security Headers ausentes", sev,
-                f"Score: <b>{score}%</b> | Faltando: {', '.join(ausentes)}",
-                _tag("Headers") + _tag("HTTP"))
-        cookies = resultados["http"].get("cookies_analise", [])
-        for ck in cookies:
-            if ck.get("problemas"):
-                achados_html += _card(f"Cookie inseguro: {ck['nome']}", "media",
-                    "Problemas: " + ", ".join(ck["problemas"]),
-                    _tag("Cookie") + _tag("HTTP"))
-
-    # CORS
-    if "cors" in resultados and resultados["cors"].get("vulneravel"):
-        dets = resultados["cors"].get("detalhes", [])
-        corpo = "<br>".join(f"{d.get('origem','')} - {d.get('acao','')}" for d in dets[:5])
-        achados_html += _card("CORS Misconfiguration", "alta", corpo,
-            _tag("CORS") + _tag("Critical"))
-
-    # Open Redirect
-    if "open_redirect" in resultados and resultados["open_redirect"].get("vulneravel"):
-        ors = resultados["open_redirect"].get("achados", [])
-        corpo = "<br>".join(f"param={o.get('param','')} | {o.get('payload','')}" for o in ors[:4])
-        achados_html += _card("Open Redirect", "alta", corpo, _tag("Redirect") + _tag("Critical"))
-
-    # Git exposure
-    if "git_exposure" in resultados:
-        ge = resultados["git_exposure"]
-        exps = ge.get("expostos", [])
-        if exps:
-            corpo = "<br>".join(e.get("path", e) for e in exps[:8])
-            achados_html += _card("VCS Expostos (.git/.svn)", "alta", corpo,
-                _tag("Git") + _tag("Exposure"))
-
-    # Sensitive files
-    if "arquivos_sensiveis" in resultados:
-        afs = resultados["arquivos_sensiveis"].get("encontrados", [])
-        if afs:
-            corpo = "<br>".join(a.get("path", str(a)) for a in afs[:8])
-            achados_html += _card("Arquivos Sensiveis Expostos", "alta", corpo,
-                _tag("Sensitive") + _tag("Files"))
-
-    # JS Secrets
-    if "js_secrets" in resultados:
-        secrets = resultados["js_secrets"].get("secrets", [])
-        if secrets:
-            corpo = "<br>".join(f"{s.get('tipo','?')}: {s.get('valor','?')[:60]}" for s in secrets[:6])
-            achados_html += _card("Secrets em JavaScript", "alta", corpo,
-                _tag("JS") + _tag("Secrets") + _tag("Credentials"))
-
-    # Subdomain Takeover
-    if "takeover" in resultados:
-        vulns = resultados["takeover"].get("vulneraveis", [])
-        if vulns:
-            corpo = "<br>".join(f"{v.get('subdomain','')} -> {v.get('cname','')}" for v in vulns[:6])
-            achados_html += _card("Subdomain Takeover", "alta", corpo,
-                _tag("Takeover") + _tag("DNS"))
-
-    # S3 Buckets
-    if "s3_buckets" in resultados:
-        bs = resultados["s3_buckets"].get("publicos", [])
-        if bs:
-            corpo = "<br>".join(str(b) for b in bs[:6])
-            achados_html += _card("Cloud Buckets Publicos", "alta", corpo,
-                _tag("S3") + _tag("Cloud") + _tag("Storage"))
-
-    # GraphQL introspection
-    if "graphql" in resultados:
-        gql = resultados["graphql"]
-        eps = gql.get("endpoints_encontrados", [])
-        if gql.get("introspection_aberta"):
-            corpo = "Introspection aberta: " + ", ".join(eps[:3])
-            achados_html += _card("GraphQL Introspection Aberta", "media", corpo,
-                _tag("GraphQL") + _tag("API"))
-        elif eps:
-            achados_html += _card("GraphQL Descoberto", "baixa",
-                "Endpoints: " + ", ".join(eps[:3]), _tag("GraphQL"))
-
-    # Source Maps
-    if "sourcemaps" in resultados:
-        mapas = resultados["sourcemaps"].get("mapas_encontrados", [])
-        if mapas:
-            corpo = "<br>".join(m.get("url", "")[:80] for m in mapas[:5])
-            achados_html += _card("JavaScript Source Maps Expostos", "media", corpo,
-                _tag("SourceMap") + _tag("JS") + _tag("InfoDisc"))
-
-    # CVEs
-    cve_list = []
-    if "shodan" in resultados:
-        cve_list += resultados["shodan"].get("cves", [])
-    if "internetdb" in resultados:
-        cve_list += resultados["internetdb"].get("cves", [])
-    cve_list = list(dict.fromkeys(cve_list))
-    if cve_list:
-        corpo = ", ".join(cve_list[:10])
-        achados_html += _card(f"CVEs detectados ({len(cve_list)})", "alta", corpo,
-            _tag("CVE") + _tag("Shodan"))
-
-    if not achados_html:
-        achados_html = "<div class='no-findings'>Nenhum achado critico detectado neste scan.</div>"
-
-    # --- Entities tab ---
-    def _entity_row(tipo, label, detalhe=""):
-        return f"<tr><td class='ent-type ent-{tipo}'>{tipo.upper()}</td><td>{label}</td><td class='ent-detail'>{detalhe}</td></tr>"
-
-    entities_rows = ""
-    for n in nodes:
-        entities_rows += _entity_row(n["type"], n["label"], n.get("extra", ""))
-
-    entities_html = (
-        "<table class='ent-table'><thead><tr><th>Tipo</th><th>Entidade</th><th>Detalhe</th></tr></thead>"
-        f"<tbody>{entities_rows}</tbody></table>"
-    )
-
-    # --- Dorks tab ---
-    dorks_html = ""
-    if "dorks" in resultados:
-        d = resultados["dorks"]
-        for engine, queries in d.items():
-            if not isinstance(queries, list):
-                continue
-            dorks_html += f"<div class='dork-section'><h3 class='dork-engine'>{engine.upper()}</h3><ul class='dork-list'>"
-            for q in queries:
-                safe_q = q.replace("&", "&amp;").replace("<", "&lt;")
-                dorks_html += f"<li><code class='dork-query'>{safe_q}</code><button class='copy-btn' onclick=\"copyDork(this)\">Copiar</button></li>"
-            dorks_html += "</ul></div>"
-    if not dorks_html:
-        dorks_html = "<p class='vazio'>Execute com --dorks para gerar queries.</p>"
-
-    # --- Summary tab ---
-    def _sumline(label, val, cls=""):
-        return f"<div class='sum-row'><span class='sum-label'>{label}</span><span class='sum-val {cls}'>{val}</span></div>"
-
-    sumario_html = "<div class='sumario-grid'>"
-    sumario_html += _sumline("Alvo", alvo)
-    sumario_html += _sumline("Scan", ts)
-    sumario_html += _sumline("Versao", versao)
+    # -- Entities --
+    entidades = []
     if "dns" in resultados:
-        ips = resultados["dns"].get("registros", {}).get("A", [])
-        sumario_html += _sumline("IPs", ", ".join(ips[:4]) if ips else "N/D")
+        for ip in resultados["dns"].get("registros", {}).get("A", []):
+            entidades.append({"tipo": "IP Address", "valor": ip, "fonte": "DNS"})
+        for ns in resultados["dns"].get("registros", {}).get("NS", []):
+            entidades.append({"tipo": "Name Server", "valor": ns, "fonte": "DNS"})
+        for mx in resultados["dns"].get("registros", {}).get("MX", []):
+            entidades.append({"tipo": "Mail Server", "valor": mx, "fonte": "DNS"})
     if "ssl" in resultados:
-        cert = resultados["ssl"].get("certificado", {})
-        dias = cert.get("dias_restantes", "?")
-        sumario_html += _sumline("SSL expira em", f"{dias} dias", "ok" if isinstance(dias, int) and dias > 30 else "warn")
+        cert = resultados["ssl"].get("cert", {})
+        for san in cert.get("sans", []):
+            entidades.append({"tipo": "SAN Domain", "valor": san, "fonte": "SSL/TLS"})
+        org = cert.get("org", "")
+        if org: entidades.append({"tipo": "Organization", "valor": org, "fonte": "SSL/TLS"})
+    if "subdominios" in resultados:
+        for sub in resultados["subdominios"].get("encontrados", []):
+            entidades.append({"tipo": "Subdomain", "valor": str(sub), "fonte": "Recon"})
     if "http" in resultados:
-        techs = resultados["http"].get("tecnologias", [])
-        sumario_html += _sumline("Tecnologias", ", ".join(techs[:6]) if techs else "N/D")
-        wafs = resultados["http"].get("waf", [])
-        sumario_html += _sumline("WAF/CDN", ", ".join(w["nome"] for w in wafs) if wafs else "Nenhum")
-    if "portas" in resultados:
-        abertas = resultados["portas"].get("abertas", [])
-        sumario_html += _sumline("Portas abertas", str(len(abertas)))
-    if "subdomains" in resultados:
-        subs = resultados["subdomains"].get("encontrados", [])
-        sumario_html += _sumline("Subdomains", str(len(subs)))
-    if "cloud" in resultados:
-        prov = resultados["cloud"].get("provedor", "?")
-        sumario_html += _sumline("Cloud", prov)
-    sumario_html += "</div>"
+        for tech in resultados["http"].get("tecnologias", []):
+            entidades.append({"tipo": "Technology", "valor": str(tech), "fonte": "HTTP"})
 
-    # Total entities / findings count
-    n_findings = achados_html.count("finding-card")
-    n_entities = len(nodes)
+    dorks_data  = resultados.get("dorks", {})
+    json_data   = _json.dumps(resultados, ensure_ascii=False, indent=2, default=str)
+    json_safe   = json_data.replace("</", "<\\/")
+    achados_json  = _json.dumps(todos_achados, ensure_ascii=False, default=str)
+    nodes_json    = _json.dumps(nodes, ensure_ascii=False, default=str)
+    links_json    = _json.dumps(links, ensure_ascii=False, default=str)
+    entities_json = _json.dumps(entidades, ensure_ascii=False, default=str)
+    dorks_json    = _json.dumps(dorks_data, ensure_ascii=False, default=str)
+    risk_color = "#f85149" if risk_level == "CRITICO" else "#d29922" if risk_level == "ALTO" else "#58a6ff" if risk_level == "MEDIO" else "#3fb950"
+    alvo_safe = alvo.replace('"', '&quot;').replace('<', '&lt;')
+    alvo_slug = alvo.replace(".", "-")
 
     html = f"""<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Ghost-Recon v{versao} | {alvo}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ghost-Recon v{versao} - {alvo_safe}</title>
 <script src="https://d3js.org/d3.v7.min.js"></script>
 <style>
-:root{{
-  --bg:#0a0e17;--bg2:#0f1623;--bg3:#151d2e;--border:#1e2d45;
-  --cyan:#00e5ff;--pink:#ff2d55;--green:#1aff8a;--yellow:#ffd60a;
-  --text:#c8d6e5;--text2:#8899aa;--text3:#556677;
-  --sev-alta:#ff2d55;--sev-media:#ffd60a;--sev-baixa:#1aff8a;--sev-info:#00e5ff;
-}}
-*{{box-sizing:border-box;margin:0;padding:0}}
-body{{font-family:'Segoe UI',system-ui,monospace;background:var(--bg);color:var(--text);min-height:100vh}}
-/* Header */
-.header{{background:var(--bg2);border-bottom:1px solid var(--border);padding:14px 24px;display:flex;align-items:center;gap:16px}}
-.header-logo{{color:var(--cyan);font-size:1.3em;font-weight:700;letter-spacing:.05em;font-family:monospace}}
-.header-logo span{{color:var(--pink)}}
-.header-target{{color:var(--text);font-size:.95em}}
-.header-target b{{color:var(--cyan)}}
-.header-ts{{color:var(--text3);font-size:.8em;margin-left:auto}}
-.header-stats{{display:flex;gap:12px;margin-left:auto}}
-.stat-pill{{background:var(--bg3);border:1px solid var(--border);border-radius:20px;padding:4px 12px;font-size:.8em;color:var(--text2)}}
-.stat-pill b{{color:var(--cyan)}}
-/* Tabs */
-.tabs{{background:var(--bg2);border-bottom:1px solid var(--border);display:flex;padding:0 24px;gap:4px}}
-.tab{{padding:10px 18px;font-size:.88em;cursor:pointer;color:var(--text3);border-bottom:2px solid transparent;transition:all .2s;user-select:none}}
-.tab:hover{{color:var(--text)}}
-.tab.active{{color:var(--cyan);border-bottom-color:var(--cyan)}}
-/* Content */
-.content{{padding:24px;max-width:1400px;margin:0 auto}}
-.tab-pane{{display:none}}
-.tab-pane.active{{display:block}}
-/* Findings */
-.findings-grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px}}
-.finding-card{{background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:14px;border-left:3px solid var(--border);transition:box-shadow .2s}}
-.finding-card:hover{{box-shadow:0 0 16px rgba(0,229,255,.08)}}
-.finding-card.sev-alta{{border-left-color:var(--sev-alta)}}
-.finding-card.sev-media{{border-left-color:var(--sev-media)}}
-.finding-card.sev-baixa{{border-left-color:var(--sev-baixa)}}
-.finding-card.sev-info{{border-left-color:var(--sev-info)}}
-.finding-header{{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}}
-.finding-title{{font-size:.93em;font-weight:600;color:var(--text)}}
-.sev-badge{{font-size:.7em;padding:2px 8px;border-radius:12px;font-weight:700;letter-spacing:.05em}}
-.sev-alta .sev-badge,.sev-badge.sev-alta{{background:rgba(255,45,85,.2);color:var(--sev-alta);border:1px solid var(--sev-alta)}}
-.sev-media .sev-badge,.sev-badge.sev-media{{background:rgba(255,214,10,.15);color:var(--sev-media);border:1px solid var(--sev-media)}}
-.sev-baixa .sev-badge,.sev-badge.sev-baixa{{background:rgba(26,255,138,.15);color:var(--sev-baixa);border:1px solid var(--sev-baixa)}}
-.finding-body{{font-size:.83em;color:var(--text2);line-height:1.6}}
-.finding-tags{{margin-top:8px;display:flex;flex-wrap:wrap;gap:4px}}
-.tag{{background:rgba(0,229,255,.08);border:1px solid rgba(0,229,255,.2);color:var(--cyan);padding:1px 7px;border-radius:3px;font-size:.72em}}
-.no-findings{{color:var(--sev-baixa);text-align:center;padding:40px;font-size:1em}}
-/* Map / D3 */
-#graph-container{{background:var(--bg2);border:1px solid var(--border);border-radius:10px;overflow:hidden;position:relative}}
-#graph-container svg{{width:100%;height:600px;display:block}}
-.node circle{{stroke-width:2;cursor:pointer;transition:r .15s}}
-.node text{{fill:var(--text2);font-size:11px;pointer-events:none;font-family:monospace}}
-.link{{stroke:rgba(200,214,229,.12);stroke-width:1.2}}
-.link-label{{fill:var(--text3);font-size:9px;font-family:monospace}}
-.graph-legend{{position:absolute;top:12px;right:12px;background:rgba(10,14,23,.85);border:1px solid var(--border);border-radius:8px;padding:12px 14px}}
-.legend-item{{display:flex;align-items:center;gap:8px;font-size:.78em;color:var(--text2);margin-bottom:4px}}
-.legend-dot{{width:10px;height:10px;border-radius:50%;flex-shrink:0}}
-.graph-toolbar{{display:flex;gap:8px;padding:10px 16px;background:var(--bg3);border-bottom:1px solid var(--border)}}
-.graph-btn{{background:var(--bg2);border:1px solid var(--border);color:var(--text2);padding:4px 12px;border-radius:4px;cursor:pointer;font-size:.8em;transition:all .15s}}
-.graph-btn:hover{{border-color:var(--cyan);color:var(--cyan)}}
-/* Entities */
-.ent-table{{width:100%;border-collapse:collapse;font-size:.86em}}
-.ent-table th{{background:var(--bg3);color:var(--cyan);padding:8px 10px;text-align:left;border-bottom:1px solid var(--border);font-weight:600;letter-spacing:.03em}}
-.ent-table td{{padding:7px 10px;border-bottom:1px solid rgba(30,45,69,.7);vertical-align:top}}
-.ent-table tr:hover td{{background:var(--bg3)}}
-.ent-type{{font-size:.72em;font-weight:700;padding:2px 7px;border-radius:3px;text-align:center;white-space:nowrap}}
-.ent-domain{{background:rgba(0,229,255,.15);color:var(--cyan)}}
-.ent-ip{{background:rgba(100,160,255,.15);color:#64a0ff}}
-.ent-subdomain{{background:rgba(100,130,255,.15);color:#8294ff}}
-.ent-dns{{background:rgba(0,229,255,.12);color:#88ddff}}
-.ent-asn{{background:rgba(0,229,255,.12);color:var(--cyan)}}
-.ent-org{{background:rgba(255,45,85,.15);color:var(--pink)}}
-.ent-service{{background:rgba(100,160,255,.12);color:#64a0ff}}
-.ent-tech{{background:rgba(26,255,138,.12);color:var(--green)}}
-.ent-waf{{background:rgba(255,214,10,.12);color:var(--yellow)}}
-.ent-cve{{background:rgba(255,45,85,.2);color:var(--pink)}}
-.ent-cloud{{background:rgba(0,229,255,.12);color:var(--cyan)}}
-.ent-email{{background:rgba(255,214,10,.12);color:var(--yellow)}}
-.ent-txt{{background:rgba(200,214,229,.08);color:var(--text3)}}
-.ent-graphql{{background:rgba(255,45,85,.12);color:#ff88aa}}
-.ent-sourcemap{{background:rgba(255,165,0,.12);color:#ffaa44}}
-.ent-detail{{color:var(--text3);font-size:.8em}}
-/* Dorks */
-.dork-section{{margin-bottom:24px}}
-.dork-engine{{color:var(--cyan);font-size:.9em;margin-bottom:10px;text-transform:uppercase;letter-spacing:.08em}}
-.dork-list{{list-style:none;display:flex;flex-direction:column;gap:6px}}
-.dork-list li{{display:flex;align-items:center;gap:10px;background:var(--bg2);border:1px solid var(--border);border-radius:6px;padding:8px 12px}}
-.dork-query{{font-size:.82em;color:var(--text);flex:1;word-break:break-all}}
-.copy-btn{{background:var(--bg3);border:1px solid var(--border);color:var(--text3);padding:3px 10px;border-radius:4px;cursor:pointer;font-size:.74em;white-space:nowrap;transition:all .15s}}
-.copy-btn:hover{{border-color:var(--cyan);color:var(--cyan)}}
-/* Sumario */
-.sumario-grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}}
-.sum-row{{background:var(--bg2);border:1px solid var(--border);border-radius:7px;padding:12px 14px;display:flex;flex-direction:column;gap:4px}}
-.sum-label{{font-size:.75em;color:var(--text3);text-transform:uppercase;letter-spacing:.06em}}
-.sum-val{{font-size:.95em;color:var(--text);font-weight:500}}
-.sum-val.ok{{color:var(--green)}}
-.sum-val.warn{{color:var(--yellow)}}
-.vazio{{color:var(--text3);font-style:italic;font-size:.9em;padding:20px 0}}
+*,*::before,*::after{{box-sizing:border-box;margin:0;padding:0}}
+:root{{--bg:#0d1117;--card:#161b22;--border:#21262d;--blue:#58a6ff;--green:#3fb950;--red:#f85149;--yellow:#d29922;--cyan:#00e5ff;--pink:#ff2d55;--text:#e6edf3;--muted:#8b949e;--font:"Segoe UI",system-ui,sans-serif}}
+body{{background:var(--bg);color:var(--text);font-family:var(--font);min-height:100vh}}
+a{{color:var(--blue)}}
+.header{{background:linear-gradient(135deg,#0d1117 0%,#1a1f2e 100%);border-bottom:1px solid var(--border);padding:14px 24px;display:flex;align-items:center;gap:16px;position:sticky;top:0;z-index:100}}
+.header-logo{{font-size:1.4rem;font-weight:800;background:linear-gradient(135deg,var(--cyan),var(--pink));-webkit-background-clip:text;-webkit-text-fill-color:transparent}}
+.header-target{{color:var(--cyan);font-weight:600}}
+.header-meta{{margin-left:auto;display:flex;align-items:center;gap:12px;font-size:.82rem;color:var(--muted)}}
+.btn{{background:var(--border);border:1px solid #30363d;color:var(--text);padding:6px 14px;border-radius:6px;cursor:pointer;font-size:.82rem;transition:.15s}}
+.btn:hover{{background:#30363d}}
+.nav{{display:flex;border-bottom:1px solid var(--border);background:var(--bg);position:sticky;top:53px;z-index:99;overflow-x:auto}}
+.nav-btn{{padding:11px 18px;background:none;border:none;border-bottom:2px solid transparent;color:var(--muted);cursor:pointer;font-size:.86rem;white-space:nowrap;transition:.15s;display:flex;align-items:center;gap:5px}}
+.nav-btn.active{{color:var(--cyan);border-bottom-color:var(--cyan)}}
+.nav-btn:hover:not(.active){{color:var(--text)}}
+.badge{{background:var(--red);color:#fff;border-radius:10px;padding:1px 7px;font-size:.7rem;font-weight:700}}
+.badge.ok{{background:var(--green)}}.badge.warn{{background:var(--yellow)}}
+.tab-content{{display:none;padding:22px;max-width:1400px;margin:0 auto}}
+.tab-content.active{{display:block}}
+.dash-grid{{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-bottom:20px}}
+@media(max-width:900px){{.dash-grid{{grid-template-columns:1fr}}}}
+.card{{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px}}
+.card-title{{font-size:.76rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px}}
+.stat-value{{font-size:2.4rem;font-weight:800;line-height:1}}
+.stat-row{{display:flex;gap:10px;margin-top:10px}}
+.stat-mini{{flex:1;background:#21262d;border-radius:7px;padding:10px;text-align:center}}
+.stat-mini .n{{font-size:1.4rem;font-weight:700}}
+.sev-critica{{color:var(--red)}}.sev-alta{{color:var(--yellow)}}.sev-media{{color:var(--blue)}}.sev-baixa{{color:var(--green)}}
+.gauge-wrap{{text-align:center;padding:6px 0}}
+.gauge-score{{font-size:3.5rem;font-weight:900}}
+.gauge-level{{font-size:.88rem;font-weight:700;text-transform:uppercase;letter-spacing:.1em;margin-top:4px}}
+#pie-chart{{width:100%;height:150px}}
+.filter-bar{{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:14px}}
+.filter-chip{{background:var(--border);border:1px solid var(--border);color:var(--muted);padding:4px 13px;border-radius:20px;cursor:pointer;font-size:.8rem;transition:.15s}}
+.filter-chip.active{{background:var(--cyan);border-color:var(--cyan);color:#0d1117;font-weight:600}}
+.finding-card{{background:var(--card);border:1px solid var(--border);border-radius:8px;margin-bottom:9px;overflow:hidden}}
+.finding-header{{display:flex;align-items:center;gap:9px;padding:11px 15px;cursor:pointer;user-select:none}}
+.finding-header:hover{{background:#21262d}}
+.sev-badge{{padding:3px 9px;border-radius:4px;font-size:.73rem;font-weight:700;text-transform:uppercase;flex-shrink:0}}
+.sev-badge.critica{{background:#3d1a1a;color:var(--red);border:1px solid #5a1a1a}}
+.sev-badge.alta{{background:#2d2210;color:var(--yellow);border:1px solid #4a3010}}
+.sev-badge.media{{background:#0d1f3c;color:var(--blue);border:1px solid #1a3060}}
+.sev-badge.baixa{{background:#0d2010;color:var(--green);border:1px solid #1a4020}}
+.finding-title{{flex:1;font-size:.88rem;font-weight:600}}
+.finding-meta{{display:flex;gap:5px;flex-wrap:wrap}}
+.cve-badge{{background:#1a0d2e;color:#a78bfa;border:1px solid #3d1a6e;padding:2px 7px;border-radius:4px;font-size:.7rem;font-family:monospace}}
+.cvss-badge{{padding:2px 7px;border-radius:4px;font-size:.7rem;font-weight:700;font-family:monospace}}
+.cvss-10{{background:#3d1a1a;color:var(--red)}}.cvss-7{{background:#2d2210;color:var(--yellow)}}.cvss-4{{background:#0d1f3c;color:var(--blue)}}
+.cwe-badge{{background:#1a1a0d;color:#e3e350;border:1px solid #4a4a1a;padding:2px 7px;border-radius:4px;font-size:.7rem;font-family:monospace}}
+.mod-badge{{background:#21262d;color:var(--muted);padding:2px 7px;border-radius:4px;font-size:.7rem}}
+.finding-toggle{{color:var(--muted);font-size:.78rem;flex-shrink:0}}
+.finding-body{{display:none;padding:13px 15px;border-top:1px solid var(--border)}}
+.finding-body.open{{display:block}}
+.finding-body p{{font-size:.84rem;color:var(--muted);line-height:1.5;margin-bottom:6px}}
+.label{{color:var(--text);font-weight:600;font-size:.76rem;text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px}}
+.finding-url{{font-family:monospace;font-size:.79rem;color:var(--cyan);word-break:break-all}}
+.remediation{{background:#0d2010;border:1px solid #1a4020;border-radius:6px;padding:9px 13px;margin-top:7px;font-size:.82rem;color:#3fb950;line-height:1.5}}
+#graph-container{{width:100%;height:calc(100vh - 155px);min-height:500px;background:var(--card);border:1px solid var(--border);border-radius:10px;position:relative;overflow:hidden}}
+.graph-controls{{position:absolute;top:12px;right:12px;display:flex;flex-direction:column;gap:5px;z-index:10}}
+.graph-btn{{background:#21262d;border:1px solid var(--border);color:var(--text);width:32px;height:32px;border-radius:6px;cursor:pointer;font-size:.95rem;display:flex;align-items:center;justify-content:center;transition:.15s}}
+.graph-btn:hover{{background:#30363d}}
+.graph-legend{{position:absolute;bottom:10px;left:10px;background:#161b22cc;border:1px solid var(--border);border-radius:7px;padding:9px 12px;font-size:.73rem;display:flex;flex-wrap:wrap;gap:7px}}
+.leg-item{{display:flex;align-items:center;gap:4px}}
+.leg-dot{{width:9px;height:9px;border-radius:50%}}
+.entity-table{{width:100%;border-collapse:collapse}}
+.entity-table th{{background:#21262d;padding:9px 13px;text-align:left;font-size:.76rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;border-bottom:1px solid var(--border)}}
+.entity-table td{{padding:9px 13px;border-bottom:1px solid var(--border);font-size:.84rem}}
+.entity-table tr:hover td{{background:#21262d33}}
+.entity-type{{display:inline-block;background:#21262d;color:var(--muted);border-radius:4px;padding:1px 7px;font-size:.73rem}}
+.dork-engine-title{{font-size:.95rem;font-weight:700;color:var(--cyan);margin:18px 0 9px;text-transform:uppercase;letter-spacing:.08em}}
+.dork-item{{display:flex;align-items:center;gap:9px;background:var(--card);border:1px solid var(--border);border-radius:6px;padding:9px 13px;margin-bottom:5px}}
+.dork-item code{{flex:1;font-size:.8rem;color:var(--text);font-family:monospace;word-break:break-all}}
+.copy-btn{{background:#21262d;border:1px solid var(--border);color:var(--muted);padding:3px 11px;border-radius:4px;cursor:pointer;font-size:.73rem;white-space:nowrap;transition:.15s}}
+.copy-btn:hover{{background:var(--cyan);color:#0d1117;border-color:var(--cyan)}}
+#json-viewer{{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px;max-height:calc(100vh - 190px);overflow-y:auto}}
+#json-viewer pre{{font-size:.78rem;line-height:1.5;white-space:pre-wrap;word-break:break-all}}
+.j-key{{color:#79c0ff}}.j-str{{color:#a5d6ff}}.j-num{{color:#ffa657}}.j-bool{{color:var(--green)}}.j-null{{color:var(--muted)}}
+.empty-state{{text-align:center;padding:50px 20px;color:var(--muted)}}
+.empty-state .icon{{font-size:2.8rem;margin-bottom:10px}}
+::-webkit-scrollbar{{width:5px;height:5px}}
+::-webkit-scrollbar-track{{background:transparent}}
+::-webkit-scrollbar-thumb{{background:#30363d;border-radius:3px}}
+@media print{{.nav,.header .btn,.graph-controls{{display:none}}.tab-content{{display:block!important;page-break-after:always}}body{{background:#fff;color:#000}}}}
 </style>
 </head>
 <body>
 <div class="header">
-  <div class="header-logo">Ghost<span>-Recon</span></div>
-  <div class="header-target">Alvo: <b>{alvo}</b></div>
-  <div class="header-stats">
-    <span class="stat-pill"><b>{n_findings}</b> achados</span>
-    <span class="stat-pill"><b>{n_entities}</b> entidades</span>
+  <span class="header-logo">Ghost-Recon v{versao}</span>
+  <span class="header-target">{alvo_safe}</span>
+  <div class="header-meta">
+    <span>{ts}</span>
+    <button class="btn" onclick="window.print()">Exportar PDF</button>
   </div>
-  <div class="header-ts">{ts}</div>
 </div>
+<nav class="nav">
+  <button class="nav-btn active" onclick="showTab('dashboard',this)">Dashboard <span id="risk-badge" class="badge {'ok' if risk_level=='BAIXO' else 'warn' if risk_level in ('MEDIO','ALTO') else ''}">{risk_level}</span></button>
+  <button class="nav-btn" onclick="showTab('findings',this)">Achados <span class="badge" id="findings-badge">{len(todos_achados)}</span></button>
+  <button class="nav-btn" onclick="showTab('graph',this)">Grafo de Entidades</button>
+  <button class="nav-btn" onclick="showTab('entities',this)">Entidades <span class="badge ok">{len(entidades)}</span></button>
+  <button class="nav-btn" onclick="showTab('dorks',this)">Dorks</button>
+  <button class="nav-btn" onclick="showTab('json',this)">JSON Raw</button>
+</nav>
 
-<div class="tabs">
-  <div class="tab active" onclick="showTab('achados',this)">Achados</div>
-  <div class="tab" onclick="showTab('mapa',this)">Mapa</div>
-  <div class="tab" onclick="showTab('entidades',this)">Entidades</div>
-  <div class="tab" onclick="showTab('dorks',this)">Dorks</div>
-  <div class="tab" onclick="showTab('sumario',this)">Sumario</div>
-</div>
-
-<div class="content">
-
-  <div class="tab-pane active" id="pane-achados">
-    <div class="findings-grid">
-      {achados_html}
-    </div>
-  </div>
-
-  <div class="tab-pane" id="pane-mapa">
-    <div id="graph-container">
-      <div class="graph-toolbar">
-        <button class="graph-btn" onclick="resetZoom()">Reset Zoom</button>
-        <button class="graph-btn" onclick="toggleLabels()">Toggle Labels</button>
-        <button class="graph-btn" onclick="toggleLinkLabels()">Link Labels</button>
-        <span style="margin-left:auto;font-size:.78em;color:var(--text3)">Arraste nos, scroll para zoom, clique para fixar</span>
+<!-- TAB: Dashboard -->
+<div id="tab-dashboard" class="tab-content active">
+  <div class="dash-grid">
+    <div class="card">
+      <div class="card-title">Risk Score</div>
+      <div class="gauge-wrap">
+        <div class="gauge-score" style="color:{risk_color}">{risk_score}</div>
+        <div class="gauge-level" style="color:{risk_color}">{risk_level}</div>
+        <svg id="pie-chart" viewBox="0 0 200 100">
+          <circle cx="100" cy="80" r="70" fill="none" stroke="#21262d" stroke-width="20"/>
+          <circle cx="100" cy="80" r="70" fill="none" stroke="{risk_color}" stroke-width="20"
+            stroke-dasharray="{min(risk_score, 100) * 4.398:.1f} 999"
+            stroke-dashoffset="109.5" stroke-linecap="round" transform="rotate(-180 100 80)"/>
+          <text x="100" y="82" text-anchor="middle" fill="#8b949e" font-size="11" font-family="system-ui">/ 100</text>
+        </svg>
       </div>
-      <svg id="graph-svg"></svg>
-      <div class="graph-legend" id="graph-legend"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">Achados por Severidade</div>
+      <div class="stat-row">
+        <div class="stat-mini"><div class="n sev-critica">{n_critico}</div><div style="font-size:.78rem;color:var(--muted);margin-top:3px">Critico</div></div>
+        <div class="stat-mini"><div class="n sev-alta">{n_alta}</div><div style="font-size:.78rem;color:var(--muted);margin-top:3px">Alto</div></div>
+        <div class="stat-mini"><div class="n sev-media">{n_media}</div><div style="font-size:.78rem;color:var(--muted);margin-top:3px">Medio</div></div>
+        <div class="stat-mini"><div class="n sev-baixa">{n_baixa}</div><div style="font-size:.78rem;color:var(--muted);margin-top:3px">Baixo</div></div>
+      </div>
+      <div style="margin-top:14px"><div id="sev-bar" style="height:7px;border-radius:4px;overflow:hidden;display:flex;background:#21262d"></div></div>
+    </div>
+    <div class="card">
+      <div class="card-title">Alvo</div>
+      <div style="font-size:1.05rem;font-weight:700;color:var(--cyan);margin-bottom:12px">{alvo_safe}</div>
+      <div id="summary-items" style="display:flex;flex-direction:column;gap:5px;font-size:.82rem;color:var(--muted)"></div>
     </div>
   </div>
+  <div id="modules-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:11px"></div>
+</div>
 
-  <div class="tab-pane" id="pane-entidades">
-    {entities_html}
+<!-- TAB: Findings -->
+<div id="tab-findings" class="tab-content">
+  <div class="filter-bar" id="sev-filter">
+    <span class="filter-chip active" data-sev="all">Todos ({len(todos_achados)})</span>
+    <span class="filter-chip" data-sev="critica">Critico ({n_critico})</span>
+    <span class="filter-chip" data-sev="alta">Alto ({n_alta})</span>
+    <span class="filter-chip" data-sev="media">Medio ({n_media})</span>
+    <span class="filter-chip" data-sev="baixa">Baixo ({n_baixa})</span>
   </div>
+  <div id="findings-list"></div>
+</div>
 
-  <div class="tab-pane" id="pane-dorks">
-    {dorks_html}
+<!-- TAB: Graph -->
+<div id="tab-graph" class="tab-content">
+  <div id="graph-container">
+    <div class="graph-controls">
+      <button class="graph-btn" onclick="zoomIn()" title="Zoom In">+</button>
+      <button class="graph-btn" onclick="zoomOut()" title="Zoom Out">-</button>
+      <button class="graph-btn" onclick="resetZoom()" title="Reset">&#8635;</button>
+      <button class="graph-btn" onclick="toggleLabels()" title="Labels">L</button>
+    </div>
+    <div class="graph-legend">
+      <div class="leg-item"><div class="leg-dot" style="background:#00e5ff"></div>Dominio</div>
+      <div class="leg-item"><div class="leg-dot" style="background:#3fb950"></div>IP</div>
+      <div class="leg-item"><div class="leg-dot" style="background:#ff2d55"></div>Subdominio</div>
+      <div class="leg-item"><div class="leg-dot" style="background:#d29922"></div>Porta</div>
+      <div class="leg-item"><div class="leg-dot" style="background:#a78bfa"></div>Tech</div>
+      <div class="leg-item"><div class="leg-dot" style="background:#58a6ff"></div>DNS</div>
+      <div class="leg-item"><div class="leg-dot" style="background:#f85149"></div>API</div>
+      <div class="leg-item"><div class="leg-dot" style="background:#1aff8a"></div>SSL</div>
+      <div class="leg-item"><div class="leg-dot" style="background:#ff8c00"></div>CMS</div>
+    </div>
+    <svg id="graph-svg" width="100%" height="100%"></svg>
   </div>
+</div>
 
-  <div class="tab-pane" id="pane-sumario">
-    {sumario_html}
+<!-- TAB: Entities -->
+<div id="tab-entities" class="tab-content">
+  <div class="entities-filter" id="entity-filter"></div>
+  <table class="entity-table">
+    <thead><tr><th>Tipo</th><th>Valor</th><th>Fonte</th></tr></thead>
+    <tbody id="entity-tbody"></tbody>
+  </table>
+</div>
+
+<!-- TAB: Dorks -->
+<div id="tab-dorks" class="tab-content">
+  <div id="dorks-content"></div>
+</div>
+
+<!-- TAB: JSON -->
+<div id="tab-json" class="tab-content">
+  <div style="display:flex;gap:9px;margin-bottom:11px">
+    <button class="btn" onclick="copyJson()">Copiar JSON</button>
+    <button class="btn" onclick="downloadJson()">Download JSON</button>
   </div>
-
+  <div id="json-viewer"><pre id="json-pre"></pre></div>
 </div>
 
 <script>
-// Tabs
-function showTab(id, el) {{
-  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
-  el.classList.add('active');
-  document.getElementById('pane-' + id).classList.add('active');
-  if (id === 'mapa' && !window._graphInit) {{ initGraph(); window._graphInit = true; }}
+const ACHADOS={achados_json};
+const NODES={nodes_json};
+const LINKS={links_json};
+const ENTITIES={entities_json};
+const DORKS={dorks_json};
+const JSON_RAW={json_safe!r};
+
+function showTab(name,btn){{
+  document.querySelectorAll('.tab-content').forEach(t=>t.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b=>b.classList.remove('active'));
+  document.getElementById('tab-'+name).classList.add('active');
+  if(btn)btn.classList.add('active');
+  if(name==='graph'&&!window._gInit)initGraph();
+  if(name==='json'&&!window._jInit)initJson();
 }}
 
-// Copy dork
-function copyDork(btn) {{
-  const code = btn.previousElementSibling.textContent;
-  navigator.clipboard.writeText(code).then(() => {{
-    btn.textContent = 'Copiado!'; btn.style.color = 'var(--green)';
-    setTimeout(() => {{ btn.textContent = 'Copiar'; btn.style.color = ''; }}, 1500);
-  }}).catch(() => {{
-    const ta = document.createElement('textarea');
-    ta.value = code; document.body.appendChild(ta);
-    ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
-    btn.textContent = 'Copiado!'; btn.style.color = 'var(--green)';
-    setTimeout(() => {{ btn.textContent = 'Copiar'; btn.style.color = ''; }}, 1500);
+function buildDashboard(){{
+  const total=ACHADOS.length||1;
+  const counts={{critica:0,alta:0,media:0,baixa:0}};
+  ACHADOS.forEach(a=>{{if(counts[a.severity]!==undefined)counts[a.severity]++;}});
+  const bar=document.getElementById('sev-bar');
+  const colors={{critica:'#f85149',alta:'#d29922',media:'#58a6ff',baixa:'#3fb950'}};
+  for(const[sev,col]of Object.entries(colors)){{if(counts[sev]>0){{const d=document.createElement('div');d.style.cssText='flex:'+counts[sev]+';background:'+col;bar.appendChild(d);}}}}
+  const si=document.getElementById('summary-items');
+  [['Achados totais',ACHADOS.length],['Entidades mapeadas',ENTITIES.length],['Nos no grafo',NODES.length]].forEach(([k,v])=>{{
+    const r=document.createElement('div');r.style.cssText='display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #21262d';
+    r.innerHTML='<span>'+k+'</span><span style="color:var(--cyan);font-weight:600">'+v+'</span>';si.appendChild(r);
+  }});
+  const modules={{}};
+  ACHADOS.forEach(a=>{{const m=a.modulo||'Outros';if(!modules[m])modules[m]={{total:0,critica:0,alta:0}};modules[m].total++;if(a.severity==='critica')modules[m].critica++;if(a.severity==='alta')modules[m].alta++;}});
+  const grid=document.getElementById('modules-grid');
+  for(const[mod,stats]of Object.entries(modules)){{
+    const card=document.createElement('div');card.className='card';
+    const color=stats.critica>0?'var(--red)':stats.alta>0?'var(--yellow)':'var(--blue)';
+    card.innerHTML='<div class="card-title">'+mod+'</div><div class="stat-value" style="color:'+color+'">'+stats.total+'</div><div style="font-size:.8rem;color:var(--muted);margin-top:4px">'+stats.critica+' critico - '+stats.alta+' alto</div>';
+    grid.appendChild(card);
+  }}
+}}
+
+function buildFindings(filter){{
+  filter=filter||'all';
+  const list=document.getElementById('findings-list');list.innerHTML='';
+  const filtered=filter==='all'?ACHADOS:ACHADOS.filter(a=>a.severity===filter);
+  if(!filtered.length){{list.innerHTML='<div class="empty-state"><div class="icon">&#10003;</div><div>Nenhum achado nesta categoria</div></div>';return;}}
+  const sevOrder={{critica:0,alta:1,media:2,baixa:3}};
+  const sorted=[...filtered].sort((a,b)=>(sevOrder[a.severity]||9)-(sevOrder[b.severity]||9));
+  sorted.forEach(a=>{{
+    const div=document.createElement('div');div.className='finding-card';div.setAttribute('data-sev',a.severity||'');
+    const cvss=a.cvss?'<span class="cvss-badge '+(a.cvss>=9?'cvss-10':a.cvss>=7?'cvss-7':'cvss-4')+'">CVSS '+a.cvss+'</span>':'';
+    const cve=a.cve?'<span class="cve-badge">'+a.cve+'</span>':'';
+    const cwe=a.cwe?'<span class="cwe-badge">'+a.cwe+'</span>':'';
+    const mod=a.modulo?'<span class="mod-badge">'+a.modulo+'</span>':'';
+    const url=a.url?'<div class="label">URL</div><div class="finding-url">'+a.url+'</div>':'';
+    const rem=a.remediacao?'<div class="label" style="margin-top:9px">Remediacao</div><div class="remediation">'+a.remediacao+'</div>':'';
+    div.innerHTML='<div class="finding-header" onclick="toggleFinding(this)"><span class="sev-badge '+(a.severity||'baixa')+'">'+(a.severity||'?')+'</span><span class="finding-title">'+(a.titulo||a.cve||'Achado')+'</span><div class="finding-meta">'+cvss+cve+cwe+mod+'</div><span class="finding-toggle">&#9660;</span></div><div class="finding-body"><div class="label">Descricao</div><p>'+(a.descricao||'')+'</p>'+url+rem+'</div>';
+    list.appendChild(div);
   }});
 }}
+function toggleFinding(h){{const b=h.nextElementSibling;b.classList.toggle('open');h.querySelector('.finding-toggle').textContent=b.classList.contains('open')?'▲':'▼';}}
 
-// D3 Force Graph
-const GRAPH_DATA = {graph_data};
+document.querySelectorAll('.filter-chip').forEach(chip=>{{
+  chip.addEventListener('click',()=>{{document.querySelectorAll('.filter-chip').forEach(c=>c.classList.remove('active'));chip.classList.add('active');buildFindings(chip.dataset.sev);}});
+}});
 
-const NODE_COLORS = {{
-  domain:'#00e5ff', ip:'#64a0ff', subdomain:'#8294ff', dns:'#88ddff',
-  asn:'#00e5ff', org:'#ff2d55', service:'#64a0ff', tech:'#1aff8a',
-  waf:'#ffd60a', cve:'#ff2d55', cloud:'#00e5ff', email:'#ffd60a',
-  txt:'#556677', graphql:'#ff88aa', sourcemap:'#ffaa44'
-}};
-
-const NODE_RADII = {{
-  domain:16, ip:10, subdomain:9, dns:8, asn:11, org:10,
-  service:8, tech:8, waf:9, cve:10, cloud:9, email:8,
-  txt:7, graphql:8, sourcemap:7
-}};
-
-let svg, simulation, linkGroup, nodeGroup, labelGroup, linkLabelGroup;
-let showLabels = true, showLinkLabels = false;
-let zoom;
-
-function initGraph() {{
-  const container = document.getElementById('graph-container');
-  const svgEl = document.getElementById('graph-svg');
-  const W = container.clientWidth;
-  const H = 600;
-
-  svg = d3.select(svgEl).attr('viewBox', [0,0,W,H]);
-
-  zoom = d3.zoom().scaleExtent([0.2, 4]).on('zoom', (e) => {{
-    g.attr('transform', e.transform);
+let simulation,zoomBehavior,labelGroup,showLabels=true;
+const typeColors={{domain:'#00e5ff',ip:'#3fb950',subdomain:'#ff2d55',port:'#d29922',tech:'#a78bfa',ns:'#58a6ff',mx:'#4ec9b0',cname:'#9cdcfe',txt:'#8b949e',server:'#ff8c00',cert:'#1aff8a',san:'#1aff8a',api:'#f85149',cms:'#ff8c00'}};
+function initGraph(){{
+  window._gInit=true;
+  const container=document.getElementById('graph-container');
+  const W=container.clientWidth,H=container.clientHeight;
+  const svg=d3.select('#graph-svg');
+  zoomBehavior=d3.zoom().scaleExtent([.1,8]).on('zoom',e=>{{g.attr('transform',e.transform);}});
+  svg.call(zoomBehavior);
+  const g=svg.append('g');
+  svg.append('defs').append('marker').attr('id','arrow').attr('viewBox','0 -5 10 10').attr('refX',20).attr('refY',0).attr('markerWidth',6).attr('markerHeight',6).attr('orient','auto').append('path').attr('d','M0,-5L10,0L0,5').attr('fill','#30363d');
+  const link=g.append('g').selectAll('line').data(LINKS).join('line').attr('stroke','#30363d').attr('stroke-width',1.5).attr('marker-end','url(#arrow)');
+  const nodeGroup=g.append('g').selectAll('g').data(NODES).join('g').call(d3.drag().on('start',(e,d)=>{{if(!e.active)simulation.alphaTarget(.3).restart();d.fx=d.x;d.fy=d.y;}}).on('drag',(e,d)=>{{d.fx=e.x;d.fy=e.y;}}).on('end',(e,d)=>{{if(!e.active)simulation.alphaTarget(0);d.fx=null;d.fy=null;}}));
+  nodeGroup.append('circle').attr('r',d=>d.type==='domain'?18:d.type==='ip'?12:9).attr('fill',d=>(typeColors[d.type]||'#8b949e')+'33').attr('stroke',d=>typeColors[d.type]||'#8b949e').attr('stroke-width',2);
+  labelGroup=g.append('g');
+  labelGroup.selectAll('text').data(NODES).join('text').text(d=>d.label).attr('font-size',10).attr('fill','#c9d1d9').attr('dy','.35em').attr('x',d=>d.type==='domain'?22:14);
+  nodeGroup.append('title').text(d=>'['+d.type+'] '+d.label);
+  simulation=d3.forceSimulation(NODES).force('link',d3.forceLink(LINKS).id(d=>d.id).distance(d=>d.source.type==='domain'?120:80).strength(.8)).force('charge',d3.forceManyBody().strength(-220)).force('center',d3.forceCenter(W/2,H/2)).force('collision',d3.forceCollide(26)).on('tick',()=>{{
+    link.attr('x1',d=>d.source.x).attr('y1',d=>d.source.y).attr('x2',d=>d.target.x).attr('y2',d=>d.target.y);
+    nodeGroup.attr('transform',d=>'translate('+d.x+','+d.y+')');
+    labelGroup.selectAll('text').attr('x',(_,i)=>NODES[i].x+(NODES[i].type==='domain'?22:14)).attr('y',(_,i)=>NODES[i].y);
   }});
-  svg.call(zoom);
+  svg.call(zoomBehavior.transform,d3.zoomIdentity.translate(W*.1,H*.1).scale(.85));
+}}
+function zoomIn(){{if(zoomBehavior)d3.select('#graph-svg').transition().call(zoomBehavior.scaleBy,1.3);}}
+function zoomOut(){{if(zoomBehavior)d3.select('#graph-svg').transition().call(zoomBehavior.scaleBy,.77);}}
+function resetZoom(){{if(zoomBehavior)d3.select('#graph-svg').transition().call(zoomBehavior.transform,d3.zoomIdentity);}}
+function toggleLabels(){{showLabels=!showLabels;if(labelGroup)labelGroup.selectAll('text').style('display',showLabels?'block':'none');}}
 
-  const g = svg.append('g');
+function buildEntities(filter){{
+  filter=filter||'all';
+  const tbody=document.getElementById('entity-tbody');tbody.innerHTML='';
+  const filtered=filter==='all'?ENTITIES:ENTITIES.filter(e=>e.tipo===filter);
+  filtered.forEach(e=>{{const tr=document.createElement('tr');tr.innerHTML='<td><span class="entity-type">'+e.tipo+'</span></td><td style="font-family:monospace;font-size:.81rem">'+e.valor+'</td><td style="color:var(--muted);font-size:.79rem">'+e.fonte+'</td>';tbody.appendChild(tr);}});
+}}
+function buildEntityFilter(){{
+  const types=[...new Set(ENTITIES.map(e=>e.tipo))];
+  const bar=document.getElementById('entity-filter');
+  bar.innerHTML='<span class="filter-chip active" onclick="filterEntities(\'all\',this)">Todos ('+ENTITIES.length+')</span>';
+  types.forEach(t=>{{const count=ENTITIES.filter(e=>e.tipo===t).length;const chip=document.createElement('span');chip.className='filter-chip';chip.textContent=t+' ('+count+')';chip.onclick=()=>filterEntities(t,chip);bar.appendChild(chip);}});
+}}
+function filterEntities(tipo,chip){{document.querySelectorAll('#entity-filter .filter-chip').forEach(c=>c.classList.remove('active'));chip.classList.add('active');buildEntities(tipo);}}
 
-  simulation = d3.forceSimulation(GRAPH_DATA.nodes)
-    .force('link', d3.forceLink(GRAPH_DATA.links).id(d => d.id).distance(d => {{
-      const src = GRAPH_DATA.nodes.find(n => n.id === (d.source.id !== undefined ? d.source.id : d.source));
-      const tgt = GRAPH_DATA.nodes.find(n => n.id === (d.target.id !== undefined ? d.target.id : d.target));
-      if (!src || !tgt) return 80;
-      if (src.type === 'domain' || tgt.type === 'domain') return 100;
-      return 70;
-    }}))
-    .force('charge', d3.forceManyBody().strength(-220))
-    .force('center', d3.forceCenter(W/2, H/2))
-    .force('collision', d3.forceCollide().radius(d => NODE_RADII[d.type] || 9 + 4));
-
-  linkGroup = g.append('g').attr('class','links');
-  linkLabelGroup = g.append('g').attr('class','link-labels');
-  nodeGroup = g.append('g').attr('class','nodes');
-  labelGroup = g.append('g').attr('class','node-labels');
-
-  const link = linkGroup.selectAll('line')
-    .data(GRAPH_DATA.links).join('line').attr('class','link');
-
-  const linklabel = linkLabelGroup.selectAll('text')
-    .data(GRAPH_DATA.links).join('text')
-    .attr('class','link-label').attr('text-anchor','middle')
-    .text(d => d.label).style('display', showLinkLabels ? 'block' : 'none');
-
-  const node = nodeGroup.selectAll('.node')
-    .data(GRAPH_DATA.nodes).join('g').attr('class','node')
-    .call(d3.drag()
-      .on('start', (e, d) => {{ if (!e.active) simulation.alphaTarget(.3).restart(); d.fx=d.x; d.fy=d.y; }})
-      .on('drag',  (e, d) => {{ d.fx=e.x; d.fy=e.y; }})
-      .on('end',   (e, d) => {{ if (!e.active) simulation.alphaTarget(0); d.fx=null; d.fy=null; }}))
-    .on('click', (e, d) => {{
-      if (d.fx !== null && d.fx !== undefined) {{ d.fx=null; d.fy=null; }} else {{ d.fx=d.x; d.fy=d.y; }}
-      simulation.alpha(.1).restart();
-    }});
-
-  node.append('circle')
-    .attr('r', d => NODE_RADII[d.type] || 9)
-    .attr('fill', d => NODE_COLORS[d.type] || '#888')
-    .attr('fill-opacity', .85)
-    .attr('stroke', d => NODE_COLORS[d.type] || '#888')
-    .attr('stroke-opacity', .4);
-
-  const label = labelGroup.selectAll('text')
-    .data(GRAPH_DATA.nodes).join('text')
-    .attr('text-anchor','middle').attr('dy','1.4em').attr('font-size',10)
-    .attr('fill', d => NODE_COLORS[d.type] || '#8899aa')
-    .text(d => d.label.length > 22 ? d.label.slice(0,20) + '..' : d.label)
-    .style('display', showLabels ? 'block' : 'none');
-
-  // Tooltip
-  const tooltip = d3.select('body').append('div')
-    .style('position','fixed').style('background','rgba(10,14,23,.95)')
-    .style('border','1px solid #1e2d45').style('border-radius','7px')
-    .style('padding','8px 12px').style('font-size','12px')
-    .style('color','#c8d6e5').style('pointer-events','none')
-    .style('opacity',0).style('z-index',9999).style('max-width','280px');
-
-  node.on('mouseover', (e, d) => {{
-    tooltip.html('<b>' + d.label + '</b><br><span style="color:#8899aa">' + d.type + '</span>' + (d.extra ? '<br>' + d.extra : ''))
-      .style('opacity',1).style('left',(e.clientX+14)+'px').style('top',(e.clientY-10)+'px');
-  }}).on('mousemove', (e) => {{
-    tooltip.style('left',(e.clientX+14)+'px').style('top',(e.clientY-10)+'px');
-  }}).on('mouseout', () => {{ tooltip.style('opacity',0); }});
-
-  simulation.on('tick', () => {{
-    link.attr('x1', d=>d.source.x).attr('y1', d=>d.source.y)
-        .attr('x2', d=>d.target.x).attr('y2', d=>d.target.y);
-    linklabel.attr('x', d=>(d.source.x+d.target.x)/2).attr('y', d=>(d.source.y+d.target.y)/2);
-    node.attr('transform', d=>`translate(${{d.x}},${{d.y}})`);
-    label.attr('x', d=>d.x).attr('y', d=>d.y);
-  }});
-
-  // Legend
-  const legendEl = document.getElementById('graph-legend');
-  const typesShown = [...new Set(GRAPH_DATA.nodes.map(n => n.type))];
-  legendEl.innerHTML = typesShown.map(t =>
-    `<div class="legend-item"><div class="legend-dot" style="background:${{NODE_COLORS[t]||'#888'}}"></div>${{t}}</div>`
-  ).join('');
+function buildDorks(){{
+  const container=document.getElementById('dorks-content');
+  if(!Object.keys(DORKS).length){{container.innerHTML='<div class="empty-state"><div class="icon">&#128269;</div><div>Execute com --dorks para gerar queries OSINT</div></div>';return;}}
+  for(const[engine,queries]of Object.entries(DORKS)){{
+    if(!Array.isArray(queries)||!queries.length)continue;
+    const title=document.createElement('div');title.className='dork-engine-title';title.textContent=engine.toUpperCase();container.appendChild(title);
+    queries.forEach(q=>{{const item=document.createElement('div');item.className='dork-item';item.innerHTML='<code>'+q+'</code><button class="copy-btn" onclick="navigator.clipboard.writeText(this.previousElementSibling.textContent).then(()=>{{this.textContent=\'Copiado!\';setTimeout(()=>this.textContent=\'Copiar\',1500)}})">Copiar</button>';container.appendChild(item);}});
+  }}
 }}
 
-function resetZoom() {{
-  if (svg && zoom) svg.transition().duration(500).call(zoom.transform, d3.zoomIdentity);
+function initJson(){{
+  window._jInit=true;
+  const pre=document.getElementById('json-pre');
+  pre.innerHTML=JSON_RAW.replace(/("(\\\\u[a-zA-Z0-9]{{4}}|\\\\[^u]|[^\\\\"])*"\\s*:)/g,'<span class="j-key">$1</span>').replace(/("(\\\\u[a-zA-Z0-9]{{4}}|\\\\[^u]|[^\\\\"])*")/g,'<span class="j-str">$1</span>').replace(/\\b(true|false)\\b/g,'<span class="j-bool">$1</span>').replace(/\\b(null)\\b/g,'<span class="j-null">$1</span>').replace(/(\\b\\d+\\.?\\d*\\b)/g,'<span class="j-num">$1</span>');
 }}
-function toggleLabels() {{
-  showLabels = !showLabels;
-  if (labelGroup) labelGroup.selectAll('text').style('display', showLabels ? 'block' : 'none');
-}}
-function toggleLinkLabels() {{
-  showLinkLabels = !showLinkLabels;
-  if (linkLabelGroup) linkLabelGroup.selectAll('text').style('display', showLinkLabels ? 'block' : 'none');
-}}
+function copyJson(){{navigator.clipboard.writeText(JSON_RAW);}}
+function downloadJson(){{const a=document.createElement('a');a.href='data:application/json;charset=utf-8,'+encodeURIComponent(JSON_RAW);a.download='ghost-recon-{alvo_slug}.json';a.click();}}
+
+buildDashboard();buildFindings();buildEntityFilter();buildEntities();buildDorks();
 </script>
 </body>
 </html>"""
@@ -3114,7 +2924,6 @@ function toggleLinkLabels() {{
         _log(f"Relatorio HTML salvo: {output_file}", "OK")
     except Exception as e:
         _log(f"Erro ao salvar HTML: {e}", "ERRO")
-
 
 # ==============================================================================
 # RELATORIO
@@ -3968,6 +3777,867 @@ def gerar_dorks(dominio, verbose=False):
 
 
 # ==============================================================================
+# MODULO: CMS VULNERABILITY SCANNER
+# ==============================================================================
+
+_WP_PLUGIN_CVES = {
+    "elementor": [
+        {"ver_max": "3.14.0", "cve": "CVE-2023-48777", "cvss": 9.8, "tipo": "RCE via file upload", "desc": "Arbitrary file upload leading to RCE in Elementor < 3.14.0"},
+        {"ver_max": "3.6.2",  "cve": "CVE-2022-29455", "cvss": 6.1, "tipo": "Stored XSS", "desc": "DOM-based XSS in Elementor < 3.6.2"},
+    ],
+    "wordfence": [
+        {"ver_max": "7.9.0",  "cve": "CVE-2023-2733",  "cvss": 5.3, "tipo": "IP Bypass",  "desc": "IP address spoofing bypass in Wordfence < 7.9.0"},
+    ],
+    "contact-form-7": [
+        {"ver_max": "5.3.1",  "cve": "CVE-2020-35489", "cvss": 10.0, "tipo": "Unrestricted File Upload", "desc": "Unrestricted file upload in Contact Form 7 < 5.3.1"},
+    ],
+    "woocommerce": [
+        {"ver_max": "7.6.0",  "cve": "CVE-2023-28121", "cvss": 9.8, "tipo": "Auth Bypass", "desc": "Authentication bypass via nonce bypass in WooCommerce < 7.6.0"},
+        {"ver_max": "6.6.0",  "cve": "CVE-2022-2099",  "cvss": 4.8, "tipo": "Stored XSS",  "desc": "Stored XSS via order data in WooCommerce < 6.6.0"},
+    ],
+    "yoast-seo": [
+        {"ver_max": "20.0",   "cve": "CVE-2023-4776",  "cvss": 6.4, "tipo": "Stored XSS", "desc": "Stored XSS via SEO meta description in Yoast SEO < 20.0"},
+    ],
+    "redirection": [
+        {"ver_max": "5.3.9",  "cve": "CVE-2020-35134", "cvss": 8.8, "tipo": "SQLi",       "desc": "SQL injection in Redirection plugin < 5.3.9"},
+    ],
+    "ninja-forms": [
+        {"ver_max": "3.6.10", "cve": "CVE-2022-34265", "cvss": 9.8, "tipo": "RCE",        "desc": "PHP object injection leading to RCE in Ninja Forms < 3.6.10"},
+    ],
+    "wpforms": [
+        {"ver_max": "1.7.9",  "cve": "CVE-2022-4328",  "cvss": 6.4, "tipo": "Stored XSS", "desc": "Stored XSS in WPForms < 1.7.9"},
+    ],
+    "all-in-one-seo-pack": [
+        {"ver_max": "4.2.9",  "cve": "CVE-2022-0421",  "cvss": 8.8, "tipo": "Privesc",    "desc": "Privilege escalation via REST API in All-in-One SEO < 4.2.9"},
+    ],
+    "jetpack": [
+        {"ver_max": "12.1",   "cve": "CVE-2023-2650",  "cvss": 6.5, "tipo": "SSRF",       "desc": "SSRF via social media sharing in Jetpack < 12.1"},
+    ],
+}
+
+_WP_PLUGIN_CVES_GENERIC = {
+    "file-manager":  {"cve": "CVE-2020-25213", "cvss": 10.0, "tipo": "Unauthenticated RCE", "desc": "File Manager < 6.9 allows unauthenticated arbitrary file upload"},
+    "duplicator":    {"cve": "CVE-2020-11738", "cvss": 7.5,  "tipo": "Path Traversal",      "desc": "Duplicator < 1.3.28 arbitrary file read via path traversal"},
+    "wp-super-cache":{"cve": "CVE-2021-24209", "cvss": 7.2,  "tipo": "RCE",                 "desc": "WP Super Cache < 1.7.2 RCE via authenticated cache key manipulation"},
+}
+
+
+def recon_cms_vulns(url, http_data=None, timeout=8, proxy=None, stealth=False, verbose=False):
+    """Detecta vulnerabilidades em CMS (WordPress, Drupal, Joomla)."""
+    resultado = {
+        "url": url, "cms": None, "versao": None,
+        "achados": [], "plugins_vulneraveis": [], "paths_expostos": []
+    }
+    if not url.startswith("http"):
+        url = "https://" + url
+    base = url.rstrip("/")
+    techs = (http_data or {}).get("tecnologias", []) if http_data else []
+    is_wp     = any("WordPress" in str(t) for t in techs)
+    is_drupal = any("Drupal"    in str(t) for t in techs)
+    is_joomla = any("Joomla"    in str(t) for t in techs)
+    if not (is_wp or is_drupal or is_joomla):
+        try:
+            _, body, _ = _http_get_simple(base, timeout=timeout, proxy=proxy)
+            bl = (body or b"").lower()
+            if b"wp-content" in bl or b"wp-includes" in bl:
+                is_wp = True
+            elif b"drupal" in bl or b"/sites/default/files" in bl:
+                is_drupal = True
+            elif b"joomla" in bl or b"/templates/system" in bl:
+                is_joomla = True
+        except Exception:
+            pass
+    if is_wp:
+        resultado["cms"] = "WordPress"
+        _log("CMS: WordPress detectado - iniciando auditoria de vulnerabilidades", "ALERTA")
+        try:
+            _, body, _ = _http_get_simple(base, timeout=timeout, proxy=proxy)
+            if body:
+                m = re.search(rb'<meta name="generator" content="WordPress ([0-9.]+)"', body, re.IGNORECASE)
+                if m:
+                    resultado["versao"] = m.group(1).decode()
+        except Exception:
+            pass
+        try:
+            xmlrpc_url = base + "/xmlrpc.php"
+            st, body, _ = _http_get_simple(xmlrpc_url, timeout=timeout, proxy=proxy)
+            if st == 200 and body and (b"xml" in body.lower() or b"xmlrpc" in body.lower()):
+                resultado["achados"].append({
+                    "titulo": "xmlrpc.php exposto",
+                    "severity": "alta", "cwe": "CWE-285",
+                    "descricao": "xmlrpc.php acessivel - vetor de DDoS amplification (system.multicall) e brute-force de credenciais",
+                    "url": xmlrpc_url,
+                    "remediacao": "Desabilitar xmlrpc.php via .htaccess: <files xmlrpc.php><order deny,allow><deny from all></files>"
+                })
+                resultado["paths_expostos"].append(xmlrpc_url)
+                _log(f"xmlrpc.php exposto em {xmlrpc_url}", "CRITICO")
+        except Exception:
+            pass
+        try:
+            users_url = base + "/wp-json/wp/v2/users"
+            st, body, _ = _http_get_simple(users_url, timeout=timeout, proxy=proxy)
+            if st == 200 and body:
+                users = json.loads(body)
+                if isinstance(users, list) and users:
+                    usernames = [u.get("slug", u.get("name", "")) for u in users[:5]]
+                    resultado["achados"].append({
+                        "titulo": "WordPress User Enumeration via REST API",
+                        "severity": "media", "cwe": "CWE-200",
+                        "descricao": f"wp-json/wp/v2/users expoe usuarios: {', '.join(usernames)}",
+                        "url": users_url,
+                        "remediacao": "Ocultar REST API de usuarios nao autenticados com plugin ou filtro"
+                    })
+                    resultado["paths_expostos"].append(users_url)
+                    _log(f"User enum: {', '.join(usernames)}", "ALERTA")
+        except Exception:
+            pass
+        for p in ["/wp-config.php.bak", "/wp-config.php~", "/wp-config.php.old", "/wp-config.bak"]:
+            try:
+                st, body, _ = _http_get_simple(base + p, timeout=timeout, proxy=proxy)
+                if st == 200 and body and (b"DB_PASSWORD" in body or b"DB_HOST" in body):
+                    resultado["achados"].append({
+                        "titulo": f"wp-config.php backup exposto: {p}",
+                        "severity": "critica", "cwe": "CWE-538",
+                        "descricao": f"Backup do wp-config.php em {p} - contem credenciais do banco",
+                        "url": base + p,
+                        "remediacao": "Remover todos os backups de wp-config.php imediatamente"
+                    })
+                    resultado["paths_expostos"].append(base + p)
+                    _log(f"wp-config.php BACKUP EXPOSTO: {p}", "CRITICO")
+                    break
+            except Exception:
+                pass
+        plugins_detectados = (http_data or {}).get("plugins", []) if http_data else []
+        for plugin_info in plugins_detectados:
+            nome = plugin_info.get("nome", "") if isinstance(plugin_info, dict) else str(plugin_info)
+            versao_plugin = plugin_info.get("versao", "") if isinstance(plugin_info, dict) else ""
+            nome_low = nome.lower().replace(" ", "-").replace("_", "-")
+            if nome_low in _WP_PLUGIN_CVES:
+                for cve_info in _WP_PLUGIN_CVES[nome_low]:
+                    affected = True
+                    if versao_plugin:
+                        try:
+                            vp = tuple(int(x) for x in versao_plugin.split(".")[:3])
+                            vm = tuple(int(x) for x in cve_info["ver_max"].split(".")[:3])
+                            affected = vp <= vm
+                        except Exception:
+                            pass
+                    if affected:
+                        sev = "critica" if cve_info["cvss"] >= 9 else "alta" if cve_info["cvss"] >= 7 else "media"
+                        resultado["plugins_vulneraveis"].append({
+                            "plugin": nome, "versao": versao_plugin or "desconhecida",
+                            "cve": cve_info["cve"], "cvss": cve_info["cvss"],
+                            "tipo": cve_info["tipo"], "descricao": cve_info["desc"],
+                        })
+                        resultado["achados"].append({
+                            "titulo": f"{cve_info['cve']}: {nome} - {cve_info['tipo']}",
+                            "severity": sev, "cve": cve_info["cve"], "cvss": cve_info["cvss"],
+                            "cwe": "CWE-78" if "RCE" in cve_info["tipo"] else "CWE-79" if "XSS" in cve_info["tipo"] else "CWE-89",
+                            "descricao": cve_info["desc"],
+                            "remediacao": f"Atualizar {nome} para versao posterior a {cve_info['ver_max']}"
+                        })
+                        _log(f"Plugin CVE: {nome} -> {cve_info['cve']} CVSS {cve_info['cvss']}", "CRITICO" if cve_info["cvss"] >= 9 else "ALERTA")
+        for plugin_key, cve_info in _WP_PLUGIN_CVES_GENERIC.items():
+            try:
+                st, _, _ = _http_get_simple(base + f"/wp-content/plugins/{plugin_key}/", timeout=5, proxy=proxy)
+                if st in (200, 403):
+                    resultado["plugins_vulneraveis"].append({
+                        "plugin": plugin_key, "versao": "detectado",
+                        "cve": cve_info["cve"], "cvss": cve_info["cvss"],
+                        "tipo": cve_info["tipo"], "descricao": cve_info["desc"],
+                    })
+                    _log(f"Plugin alto risco: {plugin_key} -> {cve_info['cve']}", "ALERTA")
+            except Exception:
+                pass
+    elif is_drupal:
+        resultado["cms"] = "Drupal"
+        _log("CMS: Drupal detectado - iniciando auditoria", "ALERTA")
+        for path in ["/CHANGELOG.txt", "/core/CHANGELOG.txt"]:
+            try:
+                st, body, _ = _http_get_simple(base + path, timeout=timeout, proxy=proxy)
+                if st == 200 and body and b"Drupal" in body:
+                    m = re.search(rb"Drupal ([0-9.]+),", body)
+                    if m:
+                        resultado["versao"] = m.group(1).decode()
+                    resultado["achados"].append({
+                        "titulo": f"CHANGELOG.txt Drupal exposto - v{resultado.get('versao','?')}",
+                        "severity": "media", "cwe": "CWE-200",
+                        "descricao": "CHANGELOG.txt revela versao exata do Drupal",
+                        "url": base + path,
+                        "remediacao": "Bloquear CHANGELOG.txt via .htaccess"
+                    })
+                    resultado["paths_expostos"].append(base + path)
+                    _log(f"Drupal CHANGELOG.txt exposto v{resultado.get('versao','?')}", "ALERTA")
+                    break
+            except Exception:
+                pass
+    elif is_joomla:
+        resultado["cms"] = "Joomla"
+        _log("CMS: Joomla detectado - iniciando auditoria", "ALERTA")
+        for path in ["/README.txt", "/administrator/manifests/files/joomla.xml"]:
+            try:
+                st, body, _ = _http_get_simple(base + path, timeout=timeout, proxy=proxy)
+                if st == 200 and body:
+                    m = re.search(rb"<version>([0-9.]+)</version>", body)
+                    if m:
+                        resultado["versao"] = m.group(1).decode()
+                    if path == "/README.txt":
+                        resultado["achados"].append({
+                            "titulo": "README.txt Joomla exposto",
+                            "severity": "baixa", "cwe": "CWE-200",
+                            "descricao": "README.txt revela versao do Joomla",
+                            "url": base + path, "remediacao": "Bloquear /README.txt via .htaccess"
+                        })
+            except Exception:
+                pass
+        try:
+            st, _, _ = _http_get_simple(base + "/administrator", timeout=timeout, proxy=proxy)
+            if st in (200, 302):
+                resultado["paths_expostos"].append(base + "/administrator")
+                resultado["achados"].append({
+                    "titulo": "/administrator Joomla exposto",
+                    "severity": "baixa", "cwe": "CWE-307",
+                    "descricao": "Painel admin Joomla acessivel publicamente",
+                    "url": base + "/administrator", "remediacao": "Restringir por IP no .htaccess"
+                })
+        except Exception:
+            pass
+    if not (is_wp or is_drupal or is_joomla):
+        _log("Nenhum CMS comum detectado", "INFO")
+    total_achados = len(resultado["achados"]) + len(resultado["plugins_vulneraveis"])
+    if total_achados > 0:
+        _log(f"CMS Vulns: {total_achados} achado(s)", "ALERTA")
+    return resultado
+
+
+# ==============================================================================
+# MODULO: SERVICE CVE CORRELATION
+# ==============================================================================
+
+_SERVICE_CVES = {
+    6379:  {"nome": "Redis",                   "cve": "CVE-2022-0543",   "cvss": 10.0, "severity": "critica", "tipo": "Unauthenticated RCE",              "descricao": "Redis sem autenticacao exposto publicamente permite RCE via Lua sandbox escape ou SLAVEOF command.",       "remediacao": "Configurar requirepass no redis.conf, vincular a 127.0.0.1"},
+    27017: {"nome": "MongoDB",                 "cve": "CVE-2019-2386",   "cvss": 7.1,  "severity": "alta",    "tipo": "Unauthenticated Data Access",      "descricao": "MongoDB sem autenticacao permite leitura/escrita irrestrita em todos os bancos de dados",                "remediacao": "Habilitar security.authorization: enabled no mongod.conf"},
+    9200:  {"nome": "Elasticsearch",           "cve": "CVE-2015-1427",   "cvss": 10.0, "severity": "critica", "tipo": "Unauthenticated Data + RCE",       "descricao": "Elasticsearch sem auth expoe todos os indices. Versoes antigas permitem RCE via Groovy scripting.",     "remediacao": "Habilitar xpack.security.enabled: true no elasticsearch.yml"},
+    9300:  {"nome": "Elasticsearch Transport", "cve": "CVE-2015-1427",   "cvss": 10.0, "severity": "critica", "tipo": "Cluster Transport Exposed",        "descricao": "Porta de transporte Elasticsearch exposta permite ingressar no cluster sem autenticacao",              "remediacao": "Bloquear 9300 no firewall"},
+    2375:  {"nome": "Docker Daemon (HTTP)",    "cve": "CVE-2019-5736",   "cvss": 8.6,  "severity": "critica", "tipo": "Unauthenticated RCE via Docker",   "descricao": "Docker daemon sem TLS/auth permite criar containers privilegiados e obter RCE root.",                 "remediacao": "Nunca expor porta 2375. Usar socket Unix local"},
+    2376:  {"nome": "Docker Daemon (TLS)",     "cve": "CVE-2019-5736",   "cvss": 7.0,  "severity": "alta",    "tipo": "Docker API Exposed",               "descricao": "Docker daemon TLS exposto - verificar autenticacao de cliente",                                         "remediacao": "Verificar --tlsverify e certificados de cliente"},
+    10250: {"nome": "Kubernetes Kubelet",      "cve": "CVE-2018-1002105","cvss": 9.8,  "severity": "critica", "tipo": "Unauthenticated Kubelet RCE",      "descricao": "Kubelet API sem auth permite exec em containers, ler secrets do cluster",                             "remediacao": "Configurar --authentication-token-webhook=true no kubelet"},
+    10255: {"nome": "K8s Kubelet Read-Only",   "cve": "CVE-2018-1002105","cvss": 7.5,  "severity": "alta",    "tipo": "Kubelet Read-Only API",            "descricao": "Kubelet porta read-only exposta revela pods, containers e recursos",                                   "remediacao": "Desabilitar com --read-only-port=0"},
+    5984:  {"nome": "CouchDB",                 "cve": "CVE-2017-12636",  "cvss": 9.8,  "severity": "critica", "tipo": "Unauthenticated RCE",              "descricao": "CouchDB sem auth permite RCE via /api/_config endpoint",                                              "remediacao": "Configurar admin:password no CouchDB"},
+    11211: {"nome": "Memcached",               "cve": "CVE-2018-1000115","cvss": 7.5,  "severity": "alta",    "tipo": "UDP Amplification DDoS",           "descricao": "Memcached sem auth expoe dados e permite DDoS amplification (fator 50.000x) via UDP",                 "remediacao": "Bloquear 11211, vincular a 127.0.0.1, desabilitar UDP: -U 0"},
+    9092:  {"nome": "Apache Kafka",            "cve": "CVE-2023-25194",  "cvss": 8.8,  "severity": "alta",    "tipo": "SSRF + Data Access",               "descricao": "Kafka sem auth exposto permite ler/produzir mensagens em todos os topicos",                           "remediacao": "Configurar SASL/SSL no Kafka, usar ACLs"},
+    5900:  {"nome": "VNC",                     "cve": "CVE-2019-15681",  "cvss": 7.5,  "severity": "alta",    "tipo": "Remote Desktop Exposed",           "descricao": "VNC exposto publicamente - brute-force facil ou exploitavel sem senha",                              "remediacao": "Desabilitar VNC publico, usar VPN ou SSH tunneling"},
+    3306:  {"nome": "MySQL",                   "cve": "CVE-2022-21425",  "cvss": 5.5,  "severity": "media",   "tipo": "Database Exposed",                 "descricao": "MySQL exposto publicamente - vulneravel a brute-force",                                               "remediacao": "Bloquear 3306 no firewall, usar bind-address=127.0.0.1"},
+    5432:  {"nome": "PostgreSQL",              "cve": "CVE-2023-2454",   "cvss": 7.2,  "severity": "alta",    "tipo": "Database Exposed",                 "descricao": "PostgreSQL exposto. CVE-2023-2454: RCE via CREATE SCHEMA",                                           "remediacao": "Usar pg_hba.conf para restringir acesso"},
+    1433:  {"nome": "MSSQL",                   "cve": "CVE-2022-24734",  "cvss": 7.5,  "severity": "alta",    "tipo": "Database Exposed",                 "descricao": "Microsoft SQL Server exposto publicamente",                                                           "remediacao": "Bloquear 1433 no firewall, desabilitar conta sa"},
+    6443:  {"nome": "Kubernetes API Server",   "cve": "CVE-2018-1002105","cvss": 9.8,  "severity": "critica", "tipo": "K8s API Exposed",                  "descricao": "API Server K8s exposto - sem auth permite controle total do cluster",                                 "remediacao": "Restringir por IP, configurar RBAC"},
+    8161:  {"nome": "ActiveMQ Admin",          "cve": "CVE-2023-46604",  "cvss": 10.0, "severity": "critica", "tipo": "RCE via OpenWire Protocol",        "descricao": "Apache ActiveMQ CVE-2023-46604: RCE critico via ClassPathXmlApplicationContext",                     "remediacao": "Atualizar ActiveMQ >= 5.15.16, 5.16.7, 5.17.6 ou 5.18.3"},
+    61616: {"nome": "ActiveMQ OpenWire",       "cve": "CVE-2023-46604",  "cvss": 10.0, "severity": "critica", "tipo": "RCE via OpenWire Protocol",        "descricao": "Apache ActiveMQ CVE-2023-46604: RCE via ExceptionResponse. CVSS 10.0.",                           "remediacao": "Atualizar ActiveMQ imediatamente"},
+    7001:  {"nome": "Oracle WebLogic",         "cve": "CVE-2023-21839",  "cvss": 7.5,  "severity": "alta",    "tipo": "JNDI Injection RCE",               "descricao": "WebLogic CVE-2023-21839: JNDI injection via T3/IIOP protocol",                                      "remediacao": "Aplicar Oracle Critical Patch Update"},
+    15672: {"nome": "RabbitMQ Management",     "cve": "CVE-2023-46118",  "cvss": 7.7,  "severity": "alta",    "tipo": "Admin Console Exposed",            "descricao": "RabbitMQ Management UI exposta. Credenciais padrao: guest/guest",                                   "remediacao": "Mudar credenciais padrao, bloquear 15672 no firewall"},
+    8500:  {"nome": "Consul HTTP",             "cve": "CVE-2021-37219",  "cvss": 8.8,  "severity": "alta",    "tipo": "RCE via Service Registration",     "descricao": "Consul sem ACL permite registro de servicos maliciosos com execucao de comandos",                    "remediacao": "Habilitar ACLs no Consul, bloquear 8500 externamente"},
+    9090:  {"nome": "Prometheus",              "cve": "CVE-2019-3826",   "cvss": 6.1,  "severity": "media",   "tipo": "Metrics Info Disclosure",          "descricao": "Prometheus exposto sem auth revela metricas internas da infraestrutura",                            "remediacao": "Usar reverse proxy com autenticacao basica"},
+    8983:  {"nome": "Apache Solr",             "cve": "CVE-2019-17558",  "cvss": 8.1,  "severity": "alta",    "tipo": "RCE via Velocity Template",        "descricao": "Solr CVE-2019-17558: RCE via VelocityResponseWriter template injection",                          "remediacao": "Desabilitar VelocityResponseWriter, habilitar autenticacao no Solr"},
+    3000:  {"nome": "Grafana",                 "cve": "CVE-2021-43798",  "cvss": 7.5,  "severity": "alta",    "tipo": "Path Traversal - Credential Leak", "descricao": "Grafana CVE-2021-43798: path traversal permite ler grafana.db com credenciais",                     "remediacao": "Atualizar Grafana >= 8.3.1, trocar credenciais padrao"},
+    23:    {"nome": "Telnet",                  "cve": "CVE-1999-0617",   "cvss": 9.8,  "severity": "critica", "tipo": "Cleartext Protocol",               "descricao": "Telnet transmite credenciais em texto claro. Protocolo obsoleto desde 1995.",                        "remediacao": "Desabilitar Telnet imediatamente, usar SSH"},
+    21:    {"nome": "FTP",                     "cve": "CVE-2010-4221",   "cvss": 7.5,  "severity": "alta",    "tipo": "Cleartext Protocol",               "descricao": "FTP transmite credenciais em texto claro. Verificar acesso anonimo.",                               "remediacao": "Substituir por SFTP ou FTPS, desabilitar FTP anonimo"},
+}
+
+
+def recon_services_cve(portas_data, verbose=False):
+    """Correlaciona portas abertas com CVEs e vulnerabilidades conhecidas."""
+    resultado = {"achados": [], "servicos_criticos": [], "total": 0}
+    abertas = (portas_data or {}).get("abertas", [])
+    if not abertas:
+        _log("Nenhuma porta aberta para correlacao de CVEs", "INFO")
+        return resultado
+    _log(f"Correlacionando {len(abertas)} porta(s) com CVEs conhecidos...", "INFO")
+    for entry in abertas:
+        porta = entry.get("porta", 0)
+        if porta in _SERVICE_CVES:
+            info = _SERVICE_CVES[porta]
+            resultado["achados"].append({
+                "porta": porta,
+                "servico": info["nome"],
+                "cve": info["cve"],
+                "cvss": info["cvss"],
+                "severity": info["severity"],
+                "tipo": info["tipo"],
+                "titulo": f"{info['nome']} (:{porta}) - {info['tipo']}",
+                "descricao": info["descricao"],
+                "remediacao": info["remediacao"],
+                "banner": entry.get("banner", ""),
+            })
+            if info["severity"] in ("critica", "alta"):
+                resultado["servicos_criticos"].append(f"{info['nome']}:{porta}")
+            nivel = "CRITICO" if info["severity"] == "critica" else "ALERTA" if info["severity"] == "alta" else "INFO"
+            _log(f"CVE SERVICO: {info['nome']} :{porta} -> {info['cve']} (CVSS {info['cvss']})", nivel)
+    resultado["total"] = len(resultado["achados"])
+    if resultado["achados"]:
+        _log(f"CVE correlation: {resultado['total']} servico(s) com CVEs conhecidos", "ALERTA")
+    else:
+        _log("Nenhuma correlacao CVE encontrada para portas abertas", "INFO")
+    return resultado
+
+
+# ==============================================================================
+# MODULO: SSL DEEP AUDIT
+# ==============================================================================
+
+def recon_ssl_deep(dominio, porta=443, timeout=8, verbose=False):
+    """Auditoria SSL/TLS profunda: protocolos inseguros, ciphers fracos, certificado."""
+    resultado = {
+        "dominio": dominio, "porta": porta,
+        "achados": [], "protocolos_suportados": [],
+        "protocolos_inseguros": [], "ciphers_inseguros": [], "certificado": {},
+    }
+    TLSVersion = getattr(ssl_lib, "TLSVersion", None)
+    proto_tests = []
+    if TLSVersion:
+        try:
+            proto_tests = [
+                ("TLSv1.0", TLSVersion.TLSv1,   TLSVersion.TLSv1),
+                ("TLSv1.1", TLSVersion.TLSv1_1, TLSVersion.TLSv1_1),
+                ("TLSv1.2", TLSVersion.TLSv1_2, TLSVersion.TLSv1_2),
+                ("TLSv1.3", TLSVersion.TLSv1_3, TLSVersion.TLSv1_3),
+            ]
+        except AttributeError:
+            pass
+    for proto_name, min_ver, max_ver in proto_tests:
+        try:
+            ctx = ssl_lib.SSLContext(ssl_lib.PROTOCOL_TLS_CLIENT)
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl_lib.CERT_NONE
+            ctx.minimum_version = min_ver
+            ctx.maximum_version = max_ver
+            with socket.create_connection((dominio, porta), timeout=timeout) as sock:
+                with ctx.wrap_socket(sock, server_hostname=dominio) as ssock:
+                    resultado["protocolos_suportados"].append(proto_name)
+                    if proto_name in ("TLSv1.0", "TLSv1.1"):
+                        resultado["protocolos_inseguros"].append(proto_name)
+                        cve = "CVE-2011-3389" if proto_name == "TLSv1.0" else "CVE-2013-0169"
+                        resultado["achados"].append({
+                            "titulo": f"Protocolo inseguro suportado: {proto_name}",
+                            "severity": "media", "cve": cve, "cwe": "CWE-326",
+                            "descricao": f"{proto_name} suportado - vulneravel a BEAST/POODLE, desabilitado por PCI DSS 3.2",
+                            "remediacao": f"Desabilitar {proto_name} no servidor web. Aceitar apenas TLS 1.2 e 1.3.",
+                        })
+                        _log(f"SSL INSEGURO: {proto_name} suportado ({cve})", "ALERTA")
+        except (ssl_lib.SSLError, OSError, ConnectionRefusedError, AttributeError):
+            pass
+    _WEAK_CIPHERS = {
+        "RC4":    ("CVE-2013-2566", "RC4 proibido (RFC 7465) - texto cifrado previsivel"),
+        "3DES":   ("CVE-2016-2183", "Triple-DES SWEET32 (CVE-2016-2183) - colisao de bloco"),
+        "DES":    ("CVE-2016-2183", "DES completamente inseguro - 56 bits"),
+        "EXPORT": ("CVE-2015-4000", "Export cipher LOGJAM (CVE-2015-4000) - DHE 512 bits"),
+        "NULL":   ("CWE-326",       "Cipher suite NULL - sem criptografia"),
+        "aNULL":  ("CWE-326",       "Cipher sem autenticacao - MITM trivial"),
+        "MD5":    ("CWE-327",       "HMAC-MD5 em cipher suite - hash fraco"),
+    }
+    try:
+        ctx = ssl_lib.SSLContext(ssl_lib.PROTOCOL_TLS_CLIENT)
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl_lib.CERT_NONE
+        ctx.set_ciphers("ALL:COMPLEMENTOFALL:eNULL:aNULL")
+        with socket.create_connection((dominio, porta), timeout=timeout) as sock:
+            with ctx.wrap_socket(sock, server_hostname=dominio) as ssock:
+                cipher = ssock.cipher()
+                if cipher:
+                    for weak_key, (cve_ref, desc) in _WEAK_CIPHERS.items():
+                        if weak_key in cipher[0].upper():
+                            resultado["ciphers_inseguros"].append(cipher[0])
+                            resultado["achados"].append({
+                                "titulo": f"Cipher inseguro negociado: {cipher[0]}",
+                                "severity": "alta", "cve": cve_ref, "cwe": "CWE-326",
+                                "descricao": desc,
+                                "remediacao": "Configurar servidor para negar cipher suites fracas. Usar apenas AES-GCM/ChaCha20.",
+                            })
+                            _log(f"CIPHER FRACO: {cipher[0]} ({cve_ref})", "ALERTA")
+    except Exception:
+        pass
+    try:
+        ctx = ssl_lib.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl_lib.CERT_NONE
+        with socket.create_connection((dominio, porta), timeout=timeout) as sock:
+            with ctx.wrap_socket(sock, server_hostname=dominio) as ssock:
+                cert = ssock.getpeercert()
+                if cert:
+                    not_after = cert.get("notAfter", "")
+                    if not_after:
+                        from datetime import datetime as _dt
+                        try:
+                            exp = _dt.strptime(not_after, "%b %d %H:%M:%S %Y %Z")
+                            dias = (exp - _dt.now()).days
+                            resultado["certificado"]["dias_restantes"] = dias
+                            resultado["certificado"]["expira"] = not_after
+                            if dias < 0:
+                                resultado["achados"].append({
+                                    "titulo": "Certificado SSL EXPIRADO",
+                                    "severity": "critica", "cwe": "CWE-298",
+                                    "descricao": f"Certificado expirado ha {abs(dias)} dias",
+                                    "remediacao": "Renovar o certificado imediatamente via Let's Encrypt"
+                                })
+                                _log(f"CERTIFICADO EXPIRADO ha {abs(dias)} dias!", "CRITICO")
+                            elif dias < 14:
+                                resultado["achados"].append({
+                                    "titulo": f"Certificado expira em {dias} dias",
+                                    "severity": "alta", "cwe": "CWE-298",
+                                    "descricao": f"Certificado expira em {dias} dias. Risco de downtime.",
+                                    "remediacao": "Renovar certificado urgentemente"
+                                })
+                                _log(f"CERTIFICADO expira em {dias} dias!", "ALERTA")
+                        except Exception:
+                            pass
+                    issuer  = dict(x[0] for x in cert.get("issuer",  []))
+                    subject = dict(x[0] for x in cert.get("subject", []))
+                    if issuer == subject:
+                        resultado["achados"].append({
+                            "titulo": "Certificado auto-assinado (self-signed)",
+                            "severity": "alta", "cwe": "CWE-295",
+                            "descricao": "Certificado nao emitido por CA confiavel",
+                            "remediacao": "Usar certificado de CA reconhecida (Let's Encrypt, Sectigo)"
+                        })
+                        _log("Certificado auto-assinado detectado!", "ALERTA")
+                cipher = ssock.cipher()
+                if cipher:
+                    resultado["certificado"]["cipher"]    = cipher[0]
+                    resultado["certificado"]["protocolo"] = cipher[1] or ssock.version()
+    except Exception as e:
+        if verbose:
+            _log(f"SSL deep check erro: {e}", "ERRO")
+    total = len(resultado["achados"])
+    if total > 0:
+        _log(f"SSL Deep: {total} problema(s) encontrado(s)", "ALERTA")
+    else:
+        _log("SSL Deep: nenhum problema critico encontrado", "OK")
+    return resultado
+
+
+# ==============================================================================
+# MODULO: API DISCOVERY
+# ==============================================================================
+
+_API_PATHS = [
+    "/swagger.json", "/swagger.yaml", "/swagger.yml",
+    "/openapi.json", "/openapi.yaml", "/openapi.yml",
+    "/api-docs", "/api-docs.json", "/api-docs/swagger.json",
+    "/api/swagger.json", "/api/swagger", "/api/swagger-ui.html",
+    "/api/v1", "/api/v2", "/api/v3", "/api/v1.0", "/api/v2.0",
+    "/v1/api-docs", "/v2/api-docs", "/v3/api-docs",
+    "/swagger-ui.html", "/swagger-ui", "/swagger-ui/index.html",
+    "/swagger-resources", "/docs", "/docs/api", "/docs/swagger",
+    "/graphql", "/graphiql", "/api/graphql",
+    "/redoc", "/redoc.html", "/.well-known/openapi",
+    "/api", "/api/", "/api/health", "/api/status", "/api/ping",
+    "/api/v1/users", "/api/v1/admin", "/api/v1/config",
+    "/rest", "/rest/api/2/serverInfo", "/api/admin", "/apidoc", "/apidocs",
+]
+
+_API_KEY_PATTERNS = [
+    (r"AIza[0-9A-Za-z\-_]{35}",                                           "Google API Key"),
+    (r"AKIA[0-9A-Z]{16}",                                                 "AWS Access Key"),
+    (r"sk_live_[0-9a-zA-Z]{24,}",                                         "Stripe Secret Key"),
+    (r"sk_test_[0-9a-zA-Z]{24,}",                                         "Stripe Test Key"),
+    (r"SG\.[a-zA-Z0-9_-]{22}\.[a-zA-Z0-9_-]{43}",                        "SendGrid API Key"),
+    (r"ghp_[a-zA-Z0-9]{36}",                                              "GitHub Personal Access Token"),
+    (r"gho_[a-zA-Z0-9]{36}",                                              "GitHub OAuth Token"),
+    (r"xox[baprs]-[0-9a-zA-Z\-]{10,}",                                    "Slack Token"),
+    (r"eyJ[a-zA-Z0-9_-]{20,}\.[a-zA-Z0-9_-]{20,}\.[a-zA-Z0-9_-]{20,}",  "JWT Token"),
+]
+
+
+def recon_api(url, stealth=False, proxy=None, timeout=8, verbose=False):
+    """Descobre endpoints de API (Swagger/OpenAPI/REST) e extrai API keys expostas."""
+    resultado = {
+        "url": url, "endpoints": [], "specs_encontradas": [],
+        "api_keys_expostas": [], "versoes": []
+    }
+    if not url.startswith("http"):
+        url = "https://" + url
+    base = url.rstrip("/")
+    _log(f"Testando {len(_API_PATHS)} caminhos de API...", "INFO")
+    for path in _API_PATHS:
+        try:
+            status, body, hdrs = _http_get_simple(base + path, timeout=timeout, proxy=proxy)
+            if status not in (200, 401, 403):
+                continue
+            body_low = (body or b"").lower()
+            hdrs_ct  = (hdrs or {}).get("content-type", "") if isinstance(hdrs, dict) else ""
+            is_spec  = (b"swagger" in body_low or b"openapi" in body_low or
+                        (b'"paths"' in (body or b"") and b'"info"' in (body or b"")))
+            if is_spec and status == 200:
+                spec_info = {"path": path, "status": status, "tipo": "OpenAPI/Swagger"}
+                try:
+                    spec = json.loads(body or b"")
+                    info = spec.get("info", {})
+                    spec_info["titulo"]        = info.get("title", "")
+                    spec_info["versao_api"]    = info.get("version", "")
+                    spec_info["endpoints_count"] = len(spec.get("paths", {}))
+                    if spec_info["versao_api"]:
+                        resultado["versoes"].append(spec_info["versao_api"])
+                    _log(f"OpenAPI EXPOSTA: {path} - {spec_info['endpoints_count']} endpoints", "CRITICO")
+                    resultado["specs_encontradas"].append(spec_info)
+                except Exception:
+                    pass
+                resultado["endpoints"].append({"path": path, "status": status, "tipo": "Swagger/OpenAPI Spec"})
+            elif (b"swagger-ui" in body_low or b"swagger ui" in body_low) and status == 200:
+                resultado["endpoints"].append({"path": path, "status": status, "tipo": "Swagger UI"})
+                _log(f"Swagger UI: {path} [{status}]", "ALERTA")
+            elif status == 200 and any(p in path for p in ["/health", "/status", "/ping", "/api/"]):
+                ct = hdrs_ct.lower() if hdrs_ct else ""
+                if "json" in ct or body_low.startswith(b"{") or body_low.startswith(b"["):
+                    resultado["endpoints"].append({"path": path, "status": status, "tipo": "API Endpoint"})
+            elif status in (401, 403) and ("swagger" in path.lower() or "api" in path.lower()):
+                resultado["endpoints"].append({"path": path, "status": status, "tipo": "API Protegido"})
+        except Exception:
+            pass
+    try:
+        _, html, _ = _http_get_simple(base, timeout=timeout, proxy=proxy)
+        if html:
+            js_refs = re.findall(rb'src=["\']([^"\']+\.js[^"\']{0,60})["\']', html, re.IGNORECASE)
+            for js_ref in js_refs[:15]:
+                js_url_b = js_ref.strip()
+                if js_url_b.startswith(b"http"):
+                    js_full = js_url_b.decode(errors="replace")
+                elif js_url_b.startswith(b"//"):
+                    js_full = "https:" + js_url_b.decode(errors="replace")
+                elif js_url_b.startswith(b"/"):
+                    js_full = base + js_url_b.decode(errors="replace")
+                else:
+                    js_full = url.rstrip("/") + "/" + js_url_b.decode(errors="replace")
+                try:
+                    js_st, js_body, _ = _http_get_simple(js_full, timeout=timeout, proxy=proxy)
+                    if js_st == 200 and js_body:
+                        js_text = js_body[:300000].decode(errors="replace")
+                        for pattern, key_tipo in _API_KEY_PATTERNS:
+                            m = re.search(pattern, js_text)
+                            if m:
+                                val = m.group(0)
+                                resultado["api_keys_expostas"].append({
+                                    "tipo": key_tipo,
+                                    "valor":   val[:40] + "..." if len(val) > 40 else val,
+                                    "arquivo": js_full.split("/")[-1][:60],
+                                })
+                                _log(f"API KEY EXPOSTA em JS: {key_tipo}", "CRITICO")
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    total = len(resultado["endpoints"]) + len(resultado["api_keys_expostas"])
+    if total > 0:
+        _log(f"API Discovery: {len(resultado['endpoints'])} endpoint(s), {len(resultado['api_keys_expostas'])} chave(s)", "ALERTA" if resultado["api_keys_expostas"] else "OK")
+    else:
+        _log("API Discovery: nenhum endpoint exposto encontrado", "INFO")
+    return resultado
+
+
+# ==============================================================================
+# MODULO: WEB VULNERABILITY DETECTION
+# ==============================================================================
+
+_ADMIN_PATHS = [
+    "/admin", "/admin/", "/admin/login", "/admin/index.php",
+    "/administrator", "/wp-admin", "/dashboard", "/dashboard/login",
+    "/panel", "/panel/login", "/manager", "/manager/html",
+    "/phpmyadmin", "/phpmyadmin/", "/pma", "/cpanel", "/plesk",
+    "/webmail", "/jenkins", "/jenkins/login", "/sonar",
+    "/kibana", "/grafana", "/grafana/login", "/portainer",
+    "/adminer.php", "/adminer", "/sql", "/sqlmanager",
+    "/api/admin", "/backoffice", "/cms", "/cms/admin",
+    "/control", "/controlpanel",
+]
+
+_DEBUG_PATHS = [
+    "/__debug__", "/_profiler", "/phpinfo.php", "/phpinfo", "/info.php",
+    "/test.php", "/debug",
+    "/actuator", "/actuator/env", "/actuator/heapdump",
+    "/actuator/loggers", "/actuator/metrics", "/actuator/trace",
+    "/actuator/httptrace", "/actuator/configprops",
+    "/.env", "/.env.local", "/.env.production", "/.env.dev",
+    "/server-status", "/server-info", "/nginx_status", "/nginx-status",
+    "/_ah/admin", "/rails/info/properties", "/__clockwork",
+    "/telescope", "/telescope/api/requests",
+    "/horizon", "/horizon/api/jobs-metrics",
+    "/status", "/status.php", "/health", "/healthz", "/console", "/trace",
+]
+
+
+def recon_vuln_web(url, timeout=8, proxy=None, stealth=False, verbose=False):
+    """Detecta vulnerabilidades web: HTTP methods, admin panels, debug endpoints, dir listing."""
+    resultado = {
+        "url": url, "achados": [], "admin_expostos": [],
+        "debug_expostos": [], "methods_inseguros": [], "dir_listing": []
+    }
+    if not url.startswith("http"):
+        url = "https://" + url
+    base = url.rstrip("/")
+    ua = _get_ua(stealth)
+    import urllib.error as _ue
+    _DANGEROUS_METHODS = ["TRACE", "TRACK", "PUT", "DELETE", "CONNECT"]
+    try:
+        ctx = ssl_lib.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl_lib.CERT_NONE
+        for method in _DANGEROUS_METHODS:
+            try:
+                req = urllib.request.Request(base, method=method)
+                req.add_header("User-Agent", ua)
+                opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=ctx))
+                try:
+                    with opener.open(req, timeout=timeout) as r:
+                        status = r.status
+                except _ue.HTTPError as e:
+                    status = e.code
+                if status not in (405, 501, 400, 403):
+                    resultado["methods_inseguros"].append(method)
+                    sev = "alta" if method in ("PUT", "DELETE") else "media"
+                    cve = "CVE-2004-2320" if method in ("TRACE", "TRACK") else "CWE-650"
+                    resultado["achados"].append({
+                        "titulo": f"HTTP Method {method} habilitado",
+                        "severity": sev, "cve": cve, "cwe": "CWE-650",
+                        "descricao": {
+                            "TRACE": "HTTP TRACE habilitado - Cross-Site Tracing (XST), roubo de cookies HttpOnly",
+                            "TRACK": "HTTP TRACK habilitado - Similar ao TRACE, permite XST",
+                            "PUT":   "HTTP PUT habilitado - pode permitir upload de webshell",
+                            "DELETE":"HTTP DELETE habilitado - pode permitir exclusao de arquivos",
+                            "CONNECT":"HTTP CONNECT habilitado - pode ser usado para proxying",
+                        }.get(method, f"HTTP {method} habilitado sem necessidade"),
+                        "remediacao": f"Desabilitar metodo {method}. Apache: LimitExcept GET POST. Nginx: return 405;"
+                    })
+                    _log(f"HTTP METHOD INSEGURO: {method} habilitado", "ALERTA")
+            except Exception:
+                pass
+    except Exception:
+        pass
+    _log(f"Testando {len(_ADMIN_PATHS)} caminhos de admin...", "INFO")
+    for path in _ADMIN_PATHS:
+        try:
+            status, body, _ = _http_get_simple(base + path, timeout=timeout, proxy=proxy)
+            if status in (200, 302, 301):
+                body_low = (body or b"").lower()
+                is_login = any(k in body_low for k in [b"login", b"password", b"username", b"admin", b"dashboard"])
+                if is_login or status in (301, 302):
+                    resultado["admin_expostos"].append({"path": path, "status": status})
+                    resultado["achados"].append({
+                        "titulo": f"Painel administrativo exposto: {path}",
+                        "severity": "media", "cwe": "CWE-285",
+                        "descricao": f"Painel de administracao acessivel em {base + path} (HTTP {status})",
+                        "url": base + path,
+                        "remediacao": "Restringir acesso por IP, implementar 2FA, usar URL customizada"
+                    })
+                    _log(f"ADMIN EXPOSTO: {path} [{status}]", "ALERTA")
+        except Exception:
+            pass
+    _log(f"Testando {len(_DEBUG_PATHS)} endpoints de debug...", "INFO")
+    for path in _DEBUG_PATHS:
+        try:
+            status, body, _ = _http_get_simple(base + path, timeout=timeout, proxy=proxy)
+            if status == 200:
+                sev = "critica"
+                descricao = f"Endpoint de debug exposto: {path}"
+                if path in ("/actuator/heapdump",):
+                    descricao = "Spring Boot /actuator/heapdump - dump de heap JVM contem senhas e tokens"
+                elif path in ("/actuator/env", "/actuator/configprops"):
+                    descricao = "Spring Boot Actuator ENV - variaveis de ambiente com credentials visiveis"
+                elif path.startswith("/actuator"):
+                    descricao = f"Spring Boot Actuator {path} exposto sem autenticacao"; sev = "alta"
+                elif "phpinfo" in path:
+                    descricao = "phpinfo() exposto - revela versao PHP, extensoes, configuracoes e paths"; sev = "alta"
+                elif path in ("/.env", "/.env.local", "/.env.production"):
+                    if b"DB_PASSWORD" in (body or b"") or b"SECRET" in (body or b"") or b"API_KEY" in (body or b""):
+                        descricao = f".env EXPOSTO com credenciais em {path}"
+                    else:
+                        descricao = f"Arquivo .env exposto em {path}"; sev = "alta"
+                elif path in ("/server-status",):
+                    descricao = "Apache server-status exposto - revela IPs e URLs internas"; sev = "media"
+                elif "telescope" in path or "horizon" in path:
+                    descricao = f"Laravel {path} exposto - SQL queries e dados internos visiveis"; sev = "alta"
+                resultado["debug_expostos"].append({"path": path, "status": status})
+                resultado["achados"].append({
+                    "titulo": f"Debug endpoint exposto: {path}",
+                    "severity": sev, "cwe": "CWE-200", "descricao": descricao,
+                    "url": base + path,
+                    "remediacao": "Desabilitar endpoints de debug em producao. Usar middleware de autenticacao."
+                })
+                _log(f"DEBUG EXPOSTO: {path} [{status}] - {sev.upper()}", "CRITICO" if sev == "critica" else "ALERTA")
+        except Exception:
+            pass
+    _DIR_CHECK_PATHS = ["/images/", "/static/", "/assets/", "/uploads/", "/files/",
+                        "/backup/", "/css/", "/js/", "/img/", "/media/", "/logs/"]
+    for path in _DIR_CHECK_PATHS:
+        try:
+            status, body, _ = _http_get_simple(base + path, timeout=timeout, proxy=proxy)
+            if status == 200 and body:
+                body_low = body.lower()
+                if any(sig in body_low for sig in [b"index of", b"directory listing", b"parent directory"]):
+                    resultado["dir_listing"].append(path)
+                    resultado["achados"].append({
+                        "titulo": f"Directory listing habilitado: {path}",
+                        "severity": "media", "cwe": "CWE-548",
+                        "descricao": f"Listagem de diretorio habilitada em {base + path}",
+                        "url": base + path,
+                        "remediacao": "Desabilitar: Apache: Options -Indexes. Nginx: autoindex off;"
+                    })
+                    _log(f"DIRECTORY LISTING: {path}", "ALERTA")
+        except Exception:
+            pass
+    total = len(resultado["achados"])
+    if total > 0:
+        _log(f"VulnWeb: {total} achado(s) encontrado(s)", "ALERTA")
+    else:
+        _log("VulnWeb: nenhuma vulnerabilidade web detectada", "OK")
+    return resultado
+
+
+# ==============================================================================
+# MODULO: DNS DEEP SECURITY AUDIT
+# ==============================================================================
+
+def recon_dns_deep(dominio, timeout=8, verbose=False):
+    """Auditoria de seguranca DNS: DNSSEC, wildcards, SPF flattening, DMARC policy, DANE, BIMI."""
+    resultado = {
+        "dominio": dominio, "achados": [],
+        "dnssec": False, "wildcard_dns": False, "bimi": False, "dane": False,
+        "spf_lookup_count": 0, "dmarc_policy": "", "dmarc_pct": 100, "dmarc_strict": False,
+    }
+    _log("Verificando DNSSEC, wildcards e seguranca DNS...", "INFO")
+
+    def _doh_query(name, qtype):
+        ctx = ssl_lib.create_default_context()
+        req = urllib.request.Request(f"https://cloudflare-dns.com/dns-query?name={name}&type={qtype}")
+        req.add_header("Accept", "application/dns-json")
+        req.add_header("User-Agent", "ghost-recon/3.1.0")
+        opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=ctx))
+        with opener.open(req, timeout=timeout) as r:
+            return json.loads(r.read())
+
+    try:
+        data = _doh_query(dominio, "DNSKEY")
+        if any(a.get("type") == 48 for a in data.get("Answer", [])):
+            resultado["dnssec"] = True
+            _log("DNSSEC: habilitado (DNSKEY encontrado)", "OK")
+        else:
+            resultado["achados"].append({
+                "titulo": "DNSSEC nao habilitado",
+                "severity": "baixa", "cwe": "CWE-345",
+                "descricao": "DNSSEC nao configurado - dominio vulneravel a DNS cache poisoning",
+                "remediacao": "Habilitar DNSSEC no registrador do dominio e configurar DS records"
+            })
+            _log("DNSSEC: nao habilitado", "ALERTA")
+    except Exception as e:
+        if verbose:
+            _log(f"DNSSEC check erro: {e}", "ERRO")
+
+    try:
+        random_sub = f"ghost-nonexistent-{random.randint(100000,999999)}.{dominio}"
+        try:
+            ip = socket.gethostbyname(random_sub)
+            resultado["wildcard_dns"] = True
+            resultado["achados"].append({
+                "titulo": "Wildcard DNS configurado",
+                "severity": "baixa", "cwe": "CWE-350",
+                "descricao": f"DNS wildcard: *.{dominio} -> {ip}. Qualquer subdominio nao existente resolve.",
+                "remediacao": "Avaliar necessidade de wildcard DNS. Se nao necessario, remover registro *.dominio."
+            })
+            _log(f"WILDCARD DNS: *.{dominio} -> {ip}", "ALERTA")
+        except socket.gaierror:
+            _log("Wildcard DNS: nao detectado", "OK")
+    except Exception:
+        pass
+
+    try:
+        data = _doh_query(dominio, "TXT")
+        for ans in data.get("Answer", []):
+            txt = ans.get("data", "")
+            if "v=spf1" in txt.lower():
+                includes  = len(re.findall(r"include:", txt, re.IGNORECASE))
+                a_count   = len(re.findall(r"\ba\b",   txt, re.IGNORECASE))
+                mx_count  = len(re.findall(r"\bmx\b",  txt, re.IGNORECASE))
+                total_lkp = includes + a_count + mx_count
+                resultado["spf_lookup_count"] = total_lkp
+                if total_lkp > 10:
+                    resultado["achados"].append({
+                        "titulo": f"SPF excede limite de 10 lookups DNS ({total_lkp})",
+                        "severity": "media", "cwe": "CWE-20",
+                        "descricao": f"RFC 7208 limita SPF a 10 lookups. Atual: {total_lkp}. Emails podem ser rejeitados (PermError).",
+                        "remediacao": "Usar SPF flattening para reduzir lookups, consolidar includes"
+                    })
+                    _log(f"SPF lookup count alto: {total_lkp} > 10", "ALERTA")
+                if "+all" in txt.lower() and "~all" not in txt.lower() and "-all" not in txt.lower():
+                    resultado["achados"].append({
+                        "titulo": "SPF com +all (permitir todos os servidores)",
+                        "severity": "alta", "cwe": "CWE-183",
+                        "descricao": "SPF com +all neutraliza a verificacao - qualquer servidor pode enviar email",
+                        "remediacao": "Mudar +all para ~all (softfail) ou -all (fail)"
+                    })
+                    _log("SPF com '+all' - policy completamente aberta!", "CRITICO")
+                break
+    except Exception as e:
+        if verbose:
+            _log(f"SPF check erro: {e}", "ERRO")
+
+    try:
+        data = _doh_query(f"_dmarc.{dominio}", "TXT")
+        for ans in data.get("Answer", []):
+            txt = ans.get("data", "")
+            if "v=dmarc1" in txt.lower():
+                m_p   = re.search(r"p=(\w+)", txt, re.IGNORECASE)
+                m_pct = re.search(r"pct=(\d+)", txt, re.IGNORECASE)
+                policy = m_p.group(1).lower() if m_p else "none"
+                pct    = int(m_pct.group(1)) if m_pct else 100
+                resultado["dmarc_policy"] = policy
+                resultado["dmarc_pct"]    = pct
+                if policy == "none":
+                    resultado["achados"].append({
+                        "titulo": "DMARC policy=none (somente monitoramento)",
+                        "severity": "media", "cwe": "CWE-183",
+                        "descricao": "DMARC p=none nao bloqueia emails falsificados - apenas monitora",
+                        "remediacao": "Migrar para p=quarantine e depois p=reject"
+                    })
+                    _log("DMARC: policy=none - spoofing ainda possivel", "ALERTA")
+                elif policy == "quarantine" and pct < 100:
+                    resultado["achados"].append({
+                        "titulo": f"DMARC policy=quarantine mas pct={pct}% (parcial)",
+                        "severity": "baixa", "cwe": "CWE-183",
+                        "descricao": f"DMARC quarantine aplicado a apenas {pct}% dos emails",
+                        "remediacao": "Aumentar pct=100 gradualmente apos confirmar zero falsos positivos"
+                    })
+                elif policy in ("quarantine", "reject") and pct == 100:
+                    resultado["dmarc_strict"] = True
+                    _log(f"DMARC: p={policy} pct=100% - ideal", "OK")
+                break
+    except Exception as e:
+        if verbose:
+            _log(f"DMARC check erro: {e}", "ERRO")
+
+    try:
+        data = _doh_query(f"_443._tcp.{dominio}", "TLSA")
+        if data.get("Answer"):
+            resultado["dane"] = True
+            _log("DANE/TLSA: configurado", "OK")
+    except Exception:
+        pass
+
+    try:
+        data = _doh_query(f"default._bimi.{dominio}", "TXT")
+        for ans in data.get("Answer", []):
+            if "v=bimi1" in ans.get("data", "").lower():
+                resultado["bimi"] = True
+                _log("BIMI: configurado", "OK")
+                break
+    except Exception:
+        pass
+
+    total = len(resultado["achados"])
+    if total > 0:
+        _log(f"DNS Deep: {total} problema(s) de seguranca DNS encontrado(s)", "ALERTA")
+    else:
+        _log("DNS Deep: configuracao DNS sem problemas criticos", "OK")
+    return resultado
+
+
+# ==============================================================================
 # ORQUESTRADOR PRINCIPAL
 # ==============================================================================
 
@@ -4224,6 +4894,47 @@ def escanear(dominio, args):
         _secao("DORKS GENERATOR")
         resultados["dorks"] = gerar_dorks(dominio_limpo, verbose=args.verbose)
 
+    # CMS Vulnerability Scanner
+    if executar_tudo or getattr(args, "cms_vulns", False):
+        _secao("CMS VULNERABILITY SCANNER")
+        http_data = resultados.get("http", None)
+        resultados["cms_vulns"] = recon_cms_vulns(
+            url, http_data=http_data, timeout=args.timeout,
+            proxy=args.proxy, stealth=args.stealth, verbose=args.verbose)
+
+    # Service CVE Correlation
+    if executar_tudo or getattr(args, "services", False):
+        _secao("SERVICE CVE CORRELATION")
+        portas_data = resultados.get("portas", {})
+        resultados["services_cve"] = recon_services_cve(
+            portas_data, verbose=args.verbose)
+
+    # SSL Deep Audit
+    if executar_tudo or getattr(args, "ssl_deep", False):
+        _secao("SSL DEEP AUDIT")
+        resultados["ssl_deep"] = recon_ssl_deep(
+            dominio_limpo, porta=443, timeout=args.timeout, verbose=args.verbose)
+
+    # API Discovery
+    if executar_tudo or getattr(args, "api", False):
+        _secao("API DISCOVERY")
+        resultados["api"] = recon_api(
+            url, stealth=args.stealth, proxy=args.proxy,
+            timeout=args.timeout, verbose=args.verbose)
+
+    # Web Vulnerability Detection
+    if executar_tudo or getattr(args, "vuln_web", False):
+        _secao("WEB VULNERABILITY DETECTION")
+        resultados["vuln_web"] = recon_vuln_web(
+            url, timeout=args.timeout, proxy=args.proxy,
+            stealth=args.stealth, verbose=args.verbose)
+
+    # DNS Deep Security Audit
+    if executar_tudo or getattr(args, "dns_deep", False):
+        _secao("DNS DEEP SECURITY AUDIT")
+        resultados["dns_deep"] = recon_dns_deep(
+            dominio_limpo, timeout=args.timeout, verbose=args.verbose)
+
     # Sumario final
     _secao("SUMARIO")
     _imprimir_sumario(resultados, dominio_limpo)
@@ -4307,6 +5018,54 @@ def _imprimir_sumario(resultados, dominio):
         total = sum(len(v) for v in d.values() if isinstance(v, list))
         _log(f"Dorks gerados: {total} queries (Google/Bing/GitHub/Shodan)", "OK")
 
+    if "cms_vulns" in resultados:
+        cv = resultados["cms_vulns"]
+        cms = cv.get("cms", "")
+        achados = cv.get("achados", [])
+        plugins_vuln = cv.get("plugins_vulneraveis", [])
+        if cms:
+            nivel = "CRITICO" if achados else "OK"
+            _log(f"CMS: {cms} {cv.get('versao','?')} - {len(achados)} achado(s), {len(plugins_vuln)} plugin(s) vulneravel(is)", nivel)
+
+    if "services_cve" in resultados:
+        sc = resultados["services_cve"]
+        criticos = sc.get("servicos_criticos", [])
+        total_sc = sc.get("total", 0)
+        if total_sc > 0:
+            _log(f"CVE Servicos: {total_sc} correlacao(oes) - criticos: {', '.join(criticos[:3])}", "CRITICO" if criticos else "ALERTA")
+
+    if "ssl_deep" in resultados:
+        sd = resultados["ssl_deep"]
+        achados_sd = sd.get("achados", [])
+        inseg = sd.get("protocolos_inseguros", [])
+        if achados_sd:
+            _log(f"SSL Deep: {len(achados_sd)} problema(s) - {', '.join(inseg) if inseg else 'ver detalhes'}", "ALERTA")
+        else:
+            _log("SSL Deep: OK", "OK")
+
+    if "api" in resultados:
+        api = resultados["api"]
+        endpoints = api.get("endpoints", [])
+        keys = api.get("api_keys_expostas", [])
+        if endpoints or keys:
+            _log(f"API: {len(endpoints)} endpoint(s) exposto(s), {len(keys)} chave(s) API vazada(s)", "CRITICO" if keys else "ALERTA")
+
+    if "vuln_web" in resultados:
+        vw = resultados["vuln_web"]
+        achados_vw = vw.get("achados", [])
+        admin = vw.get("admin_expostos", [])
+        debug = vw.get("debug_expostos", [])
+        if achados_vw:
+            _log(f"VulnWeb: {len(achados_vw)} achado(s) - {len(admin)} admin, {len(debug)} debug exposto(s)", "CRITICO" if debug else "ALERTA")
+
+    if "dns_deep" in resultados:
+        dd = resultados["dns_deep"]
+        achados_dd = dd.get("achados", [])
+        dnssec = dd.get("dnssec", False)
+        dmarc = dd.get("dmarc_policy", "")
+        nivel_dd = "OK" if dnssec and dd.get("dmarc_strict") else "ALERTA" if achados_dd else "INFO"
+        _log(f"DNS Deep: {'DNSSEC OK' if dnssec else 'SEM DNSSEC'} | DMARC: {dmarc or 'ausente'} - {len(achados_dd)} problema(s)", nivel_dd)
+
 
 # ==============================================================================
 # CLI
@@ -4351,6 +5110,12 @@ def main():
   \033[1m--graphql\033[0m          Descoberta de endpoints GraphQL + introspection
   \033[1m--sourcemaps\033[0m       Buscar JS source maps expostos
   \033[1m--dorks\033[0m            Gerar dorks Google/Bing/GitHub/Shodan para o alvo
+  \033[1m--cms-vulns\033[0m        Auditoria de vulnerabilidades CMS (WordPress/Drupal/Joomla + plugin CVEs)
+  \033[1m--services\033[0m         Correlacao de portas abertas com CVEs conhecidos (Redis, Docker, K8s, etc)
+  \033[1m--ssl-deep\033[0m         Auditoria SSL/TLS profunda (protocolos fracos, ciphers, cert expiry)
+  \033[1m--api\033[0m              Descoberta de APIs (Swagger/OpenAPI/REST) e API keys em JS
+  \033[1m--vuln-web\033[0m         Deteccao de vulnerabilidades web (admin panels, debug, HTTP methods)
+  \033[1m--dns-deep\033[0m         Auditoria de seguranca DNS profunda (DNSSEC, DMARC, SPF, DANE, BIMI)
 
 \033[92mOpcoes:\033[0m
   \033[1m-d / --dominio\033[0m     Dominio ou IP alvo (ex: exemplo.com)
@@ -4454,6 +5219,18 @@ def main():
                      help="Buscar JavaScript source maps expostos (.map files)")
     grp.add_argument("--dorks", action="store_true",
                      help="Gerar dorks Google/Bing/GitHub/Shodan para o alvo (passivo)")
+    grp.add_argument("--cms-vulns", dest="cms_vulns", action="store_true",
+                     help="Auditoria de vulnerabilidades CMS (WordPress/Drupal/Joomla + CVEs de plugins)")
+    grp.add_argument("--services", action="store_true",
+                     help="Correlacao de portas abertas com CVEs conhecidos (Redis/MongoDB/Docker/K8s/etc)")
+    grp.add_argument("--ssl-deep", dest="ssl_deep", action="store_true",
+                     help="Auditoria SSL/TLS profunda: protocolos fracos (TLS 1.0/1.1), ciphers inseguros, cert expiry")
+    grp.add_argument("--api", action="store_true",
+                     help="Descoberta de APIs expostas: Swagger/OpenAPI specs, REST endpoints, API keys em JS")
+    grp.add_argument("--vuln-web", dest="vuln_web", action="store_true",
+                     help="Deteccao de vulns web: HTTP methods, admin panels expostos, debug endpoints, dir listing")
+    grp.add_argument("--dns-deep", dest="dns_deep", action="store_true",
+                     help="Auditoria de seguranca DNS: DNSSEC, wildcards, DMARC policy, SPF flattening, DANE, BIMI")
 
     # Opcoes de porta
     grp_port = parser.add_argument_group("Opcoes de varredura de portas")
@@ -4536,6 +5313,12 @@ def main():
                getattr(args, "graphql", False),
                getattr(args, "sourcemaps", False),
                getattr(args, "dorks", False),
+               getattr(args, "cms_vulns", False),
+               getattr(args, "services", False),
+               getattr(args, "ssl_deep", False),
+               getattr(args, "api", False),
+               getattr(args, "vuln_web", False),
+               getattr(args, "dns_deep", False),
                bool(getattr(args, "shodan_key", None))]
     if not any(modulos):
         print(BANNER)
