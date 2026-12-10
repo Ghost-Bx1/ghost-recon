@@ -81,7 +81,7 @@ try:
 except ImportError:
     DNS_OK = False
 
-VERSAO = "2.5.0"
+VERSAO = "3.0.0"
 
 
 def _utcnow():
@@ -274,6 +274,42 @@ WAF_ASSINATURAS = {
         "server": ["ECS"],
         "body": [],
     },
+    "Azure Front Door / WAF": {
+        "headers": ["x-azure-ref", "x-fd-int-roxy-purgeid", "x-ms-request-id"],
+        "cookies": [],
+        "server": ["Microsoft-Azure-Application-Gateway"],
+        "body": ["The resource you are looking for has been removed", "403 - Forbidden: Access is denied"],
+    },
+    "Google Cloud Armor": {
+        "headers": ["x-cloud-trace-context"],
+        "cookies": [],
+        "server": ["Google Frontend", "gws"],
+        "body": ["Your client does not have permission", "Error 403 (Forbidden)!!1"],
+    },
+    "Alibaba Cloud WAF": {
+        "headers": ["x-swift-savetime", "x-swift-cachetime", "eagleid"],
+        "cookies": ["acw_tc", "acw_sc__v2"],
+        "server": ["Tengine"],
+        "body": ["Please try again later | Alibaba", "waf.aliyuncs.com"],
+    },
+    "Citrix ADC / NetScaler": {
+        "headers": ["x-cnection", "ns_af"],
+        "cookies": ["NSC_", "citrix_ns_id"],
+        "server": ["NetScaler"],
+        "body": ["Citrix Application Delivery Controller"],
+    },
+    "HAProxy": {
+        "headers": [],
+        "cookies": [],
+        "server": ["haproxy", "HAProxy"],
+        "body": ["<h1>503 Service Unavailable</h1>", "No server is available to handle this request"],
+    },
+    "Palo Alto PAN-OS": {
+        "headers": ["x-pan-flow-action"],
+        "cookies": [],
+        "server": [],
+        "body": ["Palo Alto Networks", "pan-block-page"],
+    },
 }
 
 TECH_ASSINATURAS = {
@@ -421,6 +457,162 @@ TECH_ASSINATURAS = {
         "body": ["\"cluster_name\"", "\"version\" : {", "lucene_version"],
         "meta": [],
     },
+    "Flask": {
+        "headers_match": {"x-powered-by": "Flask"},
+        "cookies": ["session"],
+        "body": ["Werkzeug", "flask.pocoo.org", "/static/flask"],
+        "meta": [],
+    },
+    "FastAPI": {
+        "headers_match": {},
+        "cookies": [],
+        "body": ["\"detail\":\"Not Found\"", "fastapi", "/docs#/", "/redoc"],
+        "meta": [],
+    },
+    "Symfony": {
+        "headers_match": {},
+        "cookies": ["PHPSESSID", "symfony"],
+        "body": ["/_profiler/", "symfony/skeleton", "Symfony\\\\Component"],
+        "meta": ["Symfony"],
+    },
+    "CodeIgniter": {
+        "headers_match": {},
+        "cookies": ["ci_session"],
+        "body": ["CodeIgniter", "system/application"],
+        "meta": [],
+    },
+    "CakePHP": {
+        "headers_match": {},
+        "cookies": ["CAKEPHP"],
+        "body": ["cakephp", "CakePHP"],
+        "meta": [],
+    },
+    "PrestaShop": {
+        "headers_match": {},
+        "cookies": ["PrestaShop", "id_guest"],
+        "body": ["prestashop", "/modules/", "PrestaShop"],
+        "meta": ["PrestaShop"],
+    },
+    "OpenCart": {
+        "headers_match": {},
+        "cookies": ["OCSESSID"],
+        "body": ["opencart", "route=common/home", "catalog/view/theme"],
+        "meta": [],
+    },
+    "Ghost CMS": {
+        "headers_match": {"x-ghost-cache-status": ".*"},
+        "cookies": [],
+        "body": ["ghost/", "content/themes/", "ghost-url"],
+        "meta": ["Ghost"],
+    },
+    "Svelte / SvelteKit": {
+        "headers_match": {},
+        "cookies": [],
+        "body": ["__sveltekit", "_app/immutable/", "SvelteKit"],
+        "meta": [],
+    },
+    "Gatsby": {
+        "headers_match": {},
+        "cookies": [],
+        "body": ["___gatsby", "/static/gatsby", "gatsby-image"],
+        "meta": ["Gatsby"],
+    },
+    "Astro": {
+        "headers_match": {},
+        "cookies": [],
+        "body": ["/_astro/", "astro-island", "data-astro-cid"],
+        "meta": ["Astro"],
+    },
+    "Remix": {
+        "headers_match": {},
+        "cookies": [],
+        "body": ["__remix_manifest", "/_data?", "RemixContext"],
+        "meta": [],
+    },
+    "Caddy": {
+        "headers_match": {"server": "Caddy"},
+        "cookies": [],
+        "body": [],
+        "meta": [],
+    },
+    "LiteSpeed": {
+        "headers_match": {"server": "LiteSpeed"},
+        "cookies": [],
+        "body": [],
+        "meta": [],
+    },
+    "OpenResty": {
+        "headers_match": {"server": "openresty"},
+        "cookies": [],
+        "body": [],
+        "meta": [],
+    },
+    "Kibana": {
+        "headers_match": {"kbn-name": ".*"},
+        "cookies": [],
+        "body": ["kbn-version", "Kibana", "kibana"],
+        "meta": [],
+    },
+    "Keycloak": {
+        "headers_match": {},
+        "cookies": ["KEYCLOAK_SESSION", "KC_RESTART"],
+        "body": ["keycloak", "Keycloak", "/realms/", "auth/realms"],
+        "meta": [],
+    },
+    "Strapi": {
+        "headers_match": {"x-powered-by": "Strapi"},
+        "cookies": [],
+        "body": ["strapi", "api::"],
+        "meta": [],
+    },
+    "Netlify": {
+        "headers_match": {"x-nf-request-id": ".*", "server": "Netlify"},
+        "cookies": [],
+        "body": [],
+        "meta": [],
+    },
+    "Vercel": {
+        "headers_match": {"x-vercel-id": ".*", "server": "Vercel"},
+        "cookies": [],
+        "body": [],
+        "meta": [],
+    },
+    "HubSpot CMS": {
+        "headers_match": {},
+        "cookies": ["hubspotutk", "__hstc", "__hssc"],
+        "body": ["hs-scripts.com", "hubspot.com", "HubSpot"],
+        "meta": [],
+    },
+    "Salesforce": {
+        "headers_match": {},
+        "cookies": ["salesforce", "sid"],
+        "body": ["salesforce.com", "force.com", "Salesforce"],
+        "meta": [],
+    },
+    "RabbitMQ Management": {
+        "headers_match": {},
+        "cookies": [],
+        "body": ["RabbitMQ Management", "rabbitmq"],
+        "meta": [],
+    },
+    "Prometheus": {
+        "headers_match": {},
+        "cookies": [],
+        "body": ["# HELP", "# TYPE", "prometheus"],
+        "meta": [],
+    },
+    "MinIO": {
+        "headers_match": {"x-amz-request-id": ".*", "x-minio-deployment-id": ".*"},
+        "cookies": [],
+        "body": ["MinIO", "minio"],
+        "meta": [],
+    },
+    "Portainer": {
+        "headers_match": {},
+        "cookies": [],
+        "body": ["portainer", "Portainer"],
+        "meta": [],
+    },
 }
 
 HEADERS_SEGURANCA = {
@@ -483,10 +675,13 @@ HEADERS_SEGURANCA = {
 PORTAS_COMUNS = [
     21, 22, 23, 25, 53, 80, 110, 111, 135, 139, 143, 389, 443, 445,
     465, 514, 587, 631, 993, 995, 1080, 1433, 1521, 1723, 2049,
-    2082, 2083, 2086, 2087, 2095, 2096, 3000, 3306, 3389, 3690,
-    4443, 4444, 4899, 5000, 5432, 5900, 5984, 6379, 6667, 7001,
-    7070, 7443, 8000, 8008, 8080, 8081, 8443, 8888, 9000, 9090,
-    9200, 9300, 10000, 11211, 27017, 27018, 28017, 50000, 50070,
+    2082, 2083, 2086, 2087, 2095, 2096, 2375, 2376, 2379, 2380,
+    3000, 3306, 3389, 3690, 4000, 4443, 4444, 4505, 4506, 4848,
+    4899, 5000, 5432, 5601, 5672, 5900, 5984, 6379, 6380, 6443,
+    6667, 7001, 7070, 7443, 7474, 8000, 8008, 8080, 8081, 8083,
+    8086, 8140, 8161, 8443, 8500, 8888, 8983, 9000, 9090, 9092,
+    9200, 9300, 9418, 10000, 10250, 11211, 15672, 27017, 27018,
+    28017, 50000, 50070, 61616,
 ]
 
 PORTA_SERVICO = {
@@ -507,6 +702,14 @@ PORTA_SERVICO = {
     9300: "Elasticsearch Transport", 10000: "Webmin",
     11211: "Memcached", 27017: "MongoDB", 28017: "MongoDB Web",
     50000: "IBM DB2", 50070: "Hadoop HDFS",
+    2375: "Docker (unauth)", 2376: "Docker TLS", 2379: "etcd",
+    2380: "etcd peer", 4505: "SaltStack MQ", 4506: "SaltStack",
+    4848: "GlassFish Admin", 5601: "Kibana", 5672: "RabbitMQ",
+    6380: "Redis TLS", 6443: "Kubernetes API", 7474: "Neo4j HTTP",
+    8083: "HTTP Alt", 8086: "InfluxDB", 8140: "Puppet",
+    8161: "ActiveMQ", 8500: "Consul", 8983: "Solr",
+    9092: "Kafka", 9418: "Git", 10250: "Kubelet",
+    15672: "RabbitMQ Mgmt", 61616: "ActiveMQ JMX",
 }
 
 SUBDOMAINS_LISTA = [
@@ -1103,6 +1306,36 @@ def recon_http(url, stealth=False, proxy=None, timeout=10, verbose=False):
         except Exception:
             pass
 
+        # Analise de cookies
+        cookies_analise = []
+        for c in resp.cookies:
+            info = {
+                "nome": c.name,
+                "secure": c.secure,
+                "httponly": c.has_nonstandard_attr("HttpOnly") or c.has_nonstandard_attr("httponly"),
+                "samesite": c.get_nonstandard_attr("SameSite", ""),
+                "path": c.path,
+                "dominio": c.domain,
+            }
+            problemas = []
+            if not c.secure:
+                problemas.append("sem Secure")
+            if not info["httponly"]:
+                problemas.append("sem HttpOnly")
+            if not info["samesite"]:
+                problemas.append("sem SameSite")
+            info["problemas"] = problemas
+            cookies_analise.append(info)
+            is_sessao = any(s in c.name.lower() for s in [
+                "sess", "auth", "token", "jwt", "login", "user", "account",
+                "phpsessid", "jsessionid", "aspsessionid", "sid",
+            ])
+            if is_sessao and problemas:
+                _log(f"Cookie de sessao inseguro [{c.name}]: {', '.join(problemas)}", "ALERTA")
+        if cookies_analise:
+            resultado["cookies_analise"] = cookies_analise
+            _log(f"Cookies: {len(cookies_analise)} encontrado(s)", "INFO")
+
     except requests.exceptions.SSLError:
         _log(f"SSL invalido em {url} - tentando HTTP", "ALERTA")
         try:
@@ -1577,6 +1810,35 @@ def verificar_email(dominio, verbose=False):
     if mx:
         resultado["mx"] = mx
         _log(f"MX: {', '.join(mx)}", "OK")
+        # Detectar provedor de email
+        mx_str = " ".join(mx).lower()
+        if "google.com" in mx_str or "googlemail.com" in mx_str:
+            resultado["mx_provider"] = "Google Workspace"
+            _log("Provedor: Google Workspace (Gmail)", "INFO")
+        elif "outlook.com" in mx_str or "protection.outlook.com" in mx_str or "mail.protection" in mx_str:
+            resultado["mx_provider"] = "Microsoft 365 / Exchange Online"
+            _log("Provedor: Microsoft 365 / Exchange Online", "INFO")
+        elif "proofpoint.com" in mx_str or "pphosted.com" in mx_str:
+            resultado["mx_provider"] = "Proofpoint"
+            _log("Provedor: Proofpoint (email gateway)", "INFO")
+        elif "mimecast.com" in mx_str:
+            resultado["mx_provider"] = "Mimecast"
+            _log("Provedor: Mimecast", "INFO")
+        elif "barracudanetworks.com" in mx_str:
+            resultado["mx_provider"] = "Barracuda Email Security"
+            _log("Provedor: Barracuda Email Security", "INFO")
+        elif "amazonses.com" in mx_str or "amazonaws.com" in mx_str:
+            resultado["mx_provider"] = "Amazon SES"
+            _log("Provedor: Amazon SES", "INFO")
+        elif "sendgrid.net" in mx_str:
+            resultado["mx_provider"] = "SendGrid"
+            _log("Provedor: SendGrid", "INFO")
+        elif "mailgun.org" in mx_str:
+            resultado["mx_provider"] = "Mailgun"
+            _log("Provedor: Mailgun", "INFO")
+        elif "zoho.com" in mx_str:
+            resultado["mx_provider"] = "Zoho Mail"
+            _log("Provedor: Zoho Mail", "INFO")
     else:
         _log("Sem registros MX", "INFO")
 
@@ -2207,125 +2469,645 @@ def passive_dns(dominio, vt_key=None, verbose=False):
 # MODULO: RELATORIO HTML
 # ==============================================================================
 
-def gerar_relatorio_html(resultados, output_file):
+def gerar_relatorio_html(resultados, output_file):  # noqa: C901
+    import json as _json
     alvo = resultados.get("alvo", "")
     ts   = resultados.get("timestamp", "")
-    secoes = []
+    versao = resultados.get("versao", VERSAO)
 
-    def _tbl(itens, colunas):
-        if not itens:
-            return "<p class='vazio'>Nenhum resultado.</p>"
-        h    = "".join(f"<th>{c}</th>" for c in colunas)
-        rows = "".join(
-            "<tr>" + "".join(f"<td>{str(i.get(c,''))}</td>" for c in colunas) + "</tr>"
-            for i in itens
-        )
-        return f"<table><thead><tr>{h}</tr></thead><tbody>{rows}</tbody></table>"
+    # --- Build graph nodes + links ---
+    nodes = []
+    links = []
+    nid = 0
 
+    def _node(label, tipo, extra=""):
+        nonlocal nid
+        n = {"id": nid, "label": label[:60], "type": tipo, "extra": extra}
+        nodes.append(n)
+        nid += 1
+        return n["id"]
+
+    def _link(src, dst, rel=""):
+        links.append({"source": src, "target": dst, "label": rel})
+
+    root_id = _node(alvo, "domain")
+
+    # DNS
+    if "dns" in resultados:
+        regs = resultados["dns"].get("registros", {})
+        for ip in regs.get("A", [])[:6]:
+            iid = _node(ip, "ip")
+            _link(root_id, iid, "A")
+        for ns in regs.get("NS", [])[:4]:
+            nns = _node(ns, "dns")
+            _link(root_id, nns, "NS")
+        for mx in regs.get("MX", [])[:4]:
+            mxn = _node(mx, "dns")
+            _link(root_id, mxn, "MX")
+        for txt in regs.get("TXT", [])[:3]:
+            tn = _node(txt[:40], "txt")
+            _link(root_id, tn, "TXT")
+
+    # ASN
     if "asn" in resultados:
         d = resultados["asn"]
-        itens = [{"campo": k, "valor": str(v)} for k, v in d.items() if k != "cidr"]
-        if d.get("cidr"):
-            itens.append({"campo": "CIDRs", "valor": ", ".join(d["cidr"][:8])})
-        secoes.append(f"<section><h2>ASN / BGP</h2>{_tbl(itens, ['campo','valor'])}</section>")
+        asn_val = d.get("asn", "")
+        org_val = d.get("org", "")
+        if asn_val:
+            aid = _node(asn_val, "asn", org_val)
+            _link(root_id, aid, "ASN")
+        if org_val and asn_val:
+            oid = _node(org_val, "org")
+            _link(aid, oid, "org")
 
-    if "dns" in resultados:
-        regs  = resultados["dns"].get("registros", {})
-        itens = [{"tipo": k, "valor": ", ".join(v[:3])} for k, v in regs.items()]
-        secoes.append(f"<section><h2>DNS</h2>{_tbl(itens, ['tipo','valor'])}</section>")
-
-    if "ssl" in resultados:
-        d    = resultados["ssl"]
-        cert = d.get("certificado", {})
-        itens = [
-            {"campo": "Protocolo",       "valor": d.get("protocolo", "")},
-            {"campo": "Expira",          "valor": cert.get("valido_ate", "")},
-            {"campo": "Dias restantes",  "valor": cert.get("dias_restantes", "")},
-            {"campo": "CN",              "valor": cert.get("sujeito", {}).get("commonName", "")},
-            {"campo": "SANs",            "valor": ", ".join(cert.get("sans", [])[:6])},
-        ]
-        secoes.append(f"<section><h2>SSL/TLS</h2>{_tbl(itens, ['campo','valor'])}</section>")
-
-    if "http" in resultados:
-        d         = resultados["http"]
-        wafs      = d.get("waf", [])
-        techs     = d.get("tecnologias", [])
-        seg       = d.get("seguranca", {})
-        ausentes  = seg.get("ausentes", []) if seg else []
-        score_pct = seg.get("score_pct", 0) if seg else 0
-        h = (f"<p><b>WAF/CDN:</b> {', '.join(w['nome'] for w in wafs) if wafs else 'Nenhum'}</p>"
-             f"<p><b>Tecnologias:</b> {', '.join(techs) if techs else 'N/D'}</p>"
-             f"<p><b>Security Headers Score:</b> {score_pct}%</p>"
-             + (f"<p><b>Headers ausentes:</b> {', '.join(ausentes)}</p>" if ausentes else ""))
-        secoes.append(f"<section><h2>HTTP Fingerprinting</h2>{h}</section>")
-
-    if "portas" in resultados:
-        abertas = resultados["portas"].get("abertas", [])
-        secoes.append(f"<section><h2>Portas Abertas ({len(abertas)})</h2>"
-                      f"{_tbl(abertas, ['porta','servico','banner'])}</section>")
-
+    # Subdomains
     if "subdomains" in resultados:
-        subs  = resultados["subdomains"].get("encontrados", [])
-        itens = [{"subdomain": s["subdomain"], "ips": ", ".join(s.get("ips", []))} for s in subs]
-        secoes.append(f"<section><h2>Subdomains ({len(subs)})</h2>"
-                      f"{_tbl(itens, ['subdomain','ips'])}</section>")
+        for s in resultados["subdomains"].get("encontrados", [])[:20]:
+            sid = _node(s["subdomain"], "subdomain")
+            _link(root_id, sid, "sub")
+            for ip in s.get("ips", [])[:2]:
+                iid = _node(ip, "ip")
+                _link(sid, iid, "A")
 
+    # CT Logs subdomains
+    if "ct_logs" in resultados:
+        for sub in resultados["ct_logs"].get("subdomains_ct", [])[:15]:
+            already = any(n["label"] == sub for n in nodes)
+            if not already:
+                sid = _node(sub, "subdomain")
+                _link(root_id, sid, "CT")
+
+    # Ports / Services
+    if "portas" in resultados:
+        for p in resultados["portas"].get("abertas", [])[:12]:
+            lbl = f"{p['porta']}/{p.get('servico','?')}"
+            pid = _node(lbl, "service", p.get("banner", "")[:50])
+            _link(root_id, pid, "port")
+
+    # Technologies
+    if "http" in resultados:
+        for t in resultados["http"].get("tecnologias", [])[:8]:
+            tid = _node(t, "tech")
+            _link(root_id, tid, "tech")
+        wafs = resultados["http"].get("waf", [])
+        for w in wafs[:3]:
+            wid = _node(w.get("nome", "WAF"), "waf")
+            _link(root_id, wid, "WAF")
+
+    # Cloud
+    if "cloud" in resultados:
+        prov = resultados["cloud"].get("provedor")
+        if prov and prov != "Desconhecido":
+            cid = _node(prov, "cloud")
+            _link(root_id, cid, "hosted")
+
+    # Email
+    if "email" in resultados:
+        mx_prov = resultados["email"].get("mx_provider")
+        if mx_prov:
+            eid = _node(mx_prov, "email")
+            _link(root_id, eid, "MX")
+
+    # CVEs / Shodan
+    if "shodan" in resultados:
+        for cve in resultados["shodan"].get("cves", [])[:6]:
+            cveid = _node(cve, "cve")
+            _link(root_id, cveid, "CVE")
+    if "internetdb" in resultados:
+        for cve in resultados["internetdb"].get("cves", [])[:6]:
+            if not any(n["label"] == cve for n in nodes):
+                cveid = _node(cve, "cve")
+                _link(root_id, cveid, "CVE")
+
+    # GraphQL
+    if "graphql" in resultados:
+        for ep in resultados["graphql"].get("endpoints_encontrados", [])[:5]:
+            gid = _node(ep, "graphql")
+            _link(root_id, gid, "GraphQL")
+
+    # Source Maps
+    if "sourcemaps" in resultados:
+        for m in resultados["sourcemaps"].get("mapas_encontrados", [])[:5]:
+            path = m.get("url", m.get("path", ""))[:50]
+            smid = _node(path, "sourcemap")
+            _link(root_id, smid, "srcmap")
+
+    graph_data = _json.dumps({"nodes": nodes, "links": links}, ensure_ascii=False)
+
+    # --- Build findings cards ---
+    achados_html = ""
+
+    def _card(titulo, severidade, corpo, tags=""):
+        sev_class = {"alta": "sev-alta", "media": "sev-media", "baixa": "sev-baixa"}.get(severidade, "sev-info")
+        sev_label = {"alta": "ALTA", "media": "MEDIA", "baixa": "BAIXA"}.get(severidade, "INFO")
+        return (f"<div class='finding-card {sev_class}'>"
+                f"<div class='finding-header'><span class='finding-title'>{titulo}</span>"
+                f"<span class='sev-badge {sev_class}'>{sev_label}</span></div>"
+                f"<div class='finding-body'>{corpo}</div>"
+                + (f"<div class='finding-tags'>{tags}</div>" if tags else "")
+                + "</div>")
+
+    def _tag(t):
+        return f"<span class='tag'>{t}</span>"
+
+    # SSL issues
+    if "ssl" in resultados:
+        ssl_d = resultados["ssl"]
+        avisos = ssl_d.get("avisos", [])
+        for av in avisos:
+            achados_html += _card("SSL/TLS - Aviso", "media", av, _tag("SSL") + _tag("TLS"))
+        cert = ssl_d.get("certificado", {})
+        dias = cert.get("dias_restantes", 999)
+        if isinstance(dias, int) and dias < 30:
+            achados_html += _card("Certificado expirando", "alta",
+                f"Certificado expira em <b>{dias}</b> dias ({cert.get('valido_ate','')})",
+                _tag("SSL") + _tag("Expirado"))
+
+    # Security headers
+    if "http" in resultados:
+        seg = resultados["http"].get("seguranca", {}) or {}
+        ausentes = seg.get("ausentes", [])
+        score = seg.get("score_pct", 100)
+        if ausentes:
+            sev = "alta" if score < 40 else "media"
+            achados_html += _card("Security Headers ausentes", sev,
+                f"Score: <b>{score}%</b> | Faltando: {', '.join(ausentes)}",
+                _tag("Headers") + _tag("HTTP"))
+        cookies = resultados["http"].get("cookies_analise", [])
+        for ck in cookies:
+            if ck.get("problemas"):
+                achados_html += _card(f"Cookie inseguro: {ck['nome']}", "media",
+                    "Problemas: " + ", ".join(ck["problemas"]),
+                    _tag("Cookie") + _tag("HTTP"))
+
+    # CORS
     if "cors" in resultados and resultados["cors"].get("vulneravel"):
         dets = resultados["cors"].get("detalhes", [])
-        secoes.append(f"<section><h2>CORS <span class='badge critico'>VULNERAVEL</span></h2>"
-                      f"{_tbl(dets, ['origem','acao','nivel'])}</section>")
+        corpo = "<br>".join(f"{d.get('origem','')} - {d.get('acao','')}" for d in dets[:5])
+        achados_html += _card("CORS Misconfiguration", "alta", corpo,
+            _tag("CORS") + _tag("Critical"))
 
-    if "js_endpoints" in resultados:
-        eps = resultados["js_endpoints"].get("endpoints", [])
-        secoes.append(f"<section><h2>JS Endpoints ({len(eps)})</h2>"
-                      f"{_tbl([{'endpoint': e} for e in eps[:50]], ['endpoint'])}</section>")
-
+    # Open Redirect
     if "open_redirect" in resultados and resultados["open_redirect"].get("vulneravel"):
-        achados = resultados["open_redirect"].get("achados", [])
-        secoes.append(f"<section><h2>Open Redirect <span class='badge critico'>VULNERAVEL</span></h2>"
-                      f"{_tbl(achados, ['param','payload','status','location'])}</section>")
+        ors = resultados["open_redirect"].get("achados", [])
+        corpo = "<br>".join(f"param={o.get('param','')} | {o.get('payload','')}" for o in ors[:4])
+        achados_html += _card("Open Redirect", "alta", corpo, _tag("Redirect") + _tag("Critical"))
 
+    # Git exposure
+    if "git_exposure" in resultados:
+        ge = resultados["git_exposure"]
+        exps = ge.get("expostos", [])
+        if exps:
+            corpo = "<br>".join(e.get("path", e) for e in exps[:8])
+            achados_html += _card("VCS Expostos (.git/.svn)", "alta", corpo,
+                _tag("Git") + _tag("Exposure"))
+
+    # Sensitive files
+    if "arquivos_sensiveis" in resultados:
+        afs = resultados["arquivos_sensiveis"].get("encontrados", [])
+        if afs:
+            corpo = "<br>".join(a.get("path", str(a)) for a in afs[:8])
+            achados_html += _card("Arquivos Sensiveis Expostos", "alta", corpo,
+                _tag("Sensitive") + _tag("Files"))
+
+    # JS Secrets
+    if "js_secrets" in resultados:
+        secrets = resultados["js_secrets"].get("secrets", [])
+        if secrets:
+            corpo = "<br>".join(f"{s.get('tipo','?')}: {s.get('valor','?')[:60]}" for s in secrets[:6])
+            achados_html += _card("Secrets em JavaScript", "alta", corpo,
+                _tag("JS") + _tag("Secrets") + _tag("Credentials"))
+
+    # Subdomain Takeover
+    if "takeover" in resultados:
+        vulns = resultados["takeover"].get("vulneraveis", [])
+        if vulns:
+            corpo = "<br>".join(f"{v.get('subdomain','')} -> {v.get('cname','')}" for v in vulns[:6])
+            achados_html += _card("Subdomain Takeover", "alta", corpo,
+                _tag("Takeover") + _tag("DNS"))
+
+    # S3 Buckets
+    if "s3_buckets" in resultados:
+        bs = resultados["s3_buckets"].get("publicos", [])
+        if bs:
+            corpo = "<br>".join(str(b) for b in bs[:6])
+            achados_html += _card("Cloud Buckets Publicos", "alta", corpo,
+                _tag("S3") + _tag("Cloud") + _tag("Storage"))
+
+    # GraphQL introspection
+    if "graphql" in resultados:
+        gql = resultados["graphql"]
+        eps = gql.get("endpoints_encontrados", [])
+        if gql.get("introspection_aberta"):
+            corpo = "Introspection aberta: " + ", ".join(eps[:3])
+            achados_html += _card("GraphQL Introspection Aberta", "media", corpo,
+                _tag("GraphQL") + _tag("API"))
+        elif eps:
+            achados_html += _card("GraphQL Descoberto", "baixa",
+                "Endpoints: " + ", ".join(eps[:3]), _tag("GraphQL"))
+
+    # Source Maps
+    if "sourcemaps" in resultados:
+        mapas = resultados["sourcemaps"].get("mapas_encontrados", [])
+        if mapas:
+            corpo = "<br>".join(m.get("url", "")[:80] for m in mapas[:5])
+            achados_html += _card("JavaScript Source Maps Expostos", "media", corpo,
+                _tag("SourceMap") + _tag("JS") + _tag("InfoDisc"))
+
+    # CVEs
+    cve_list = []
     if "shodan" in resultados:
-        d     = resultados["shodan"]
-        itens = [
-            {"campo": "Org",    "valor": d.get("org", "")},
-            {"campo": "OS",     "valor": d.get("os", "")},
-            {"campo": "Pais",   "valor": d.get("country", "")},
-            {"campo": "Portas", "valor": ", ".join(str(p) for p in d.get("ports", []))},
-            {"campo": "CVEs",   "valor": ", ".join(d.get("cves", [])[:5])},
-        ]
-        secoes.append(f"<section><h2>Shodan</h2>{_tbl(itens, ['campo','valor'])}</section>")
+        cve_list += resultados["shodan"].get("cves", [])
+    if "internetdb" in resultados:
+        cve_list += resultados["internetdb"].get("cves", [])
+    cve_list = list(dict.fromkeys(cve_list))
+    if cve_list:
+        corpo = ", ".join(cve_list[:10])
+        achados_html += _card(f"CVEs detectados ({len(cve_list)})", "alta", corpo,
+            _tag("CVE") + _tag("Shodan"))
 
-    if "ct_logs" in resultados:
-        ct_subs = resultados["ct_logs"].get("subdomains_ct", [])
-        secoes.append(f"<section><h2>CT Logs ({len(ct_subs)} subdomains)</h2>"
-                      f"{_tbl([{'subdomain': s} for s in ct_subs[:50]], ['subdomain'])}</section>")
+    if not achados_html:
+        achados_html = "<div class='no-findings'>Nenhum achado critico detectado neste scan.</div>"
 
-    html = (
-        "<!DOCTYPE html>\n<html lang='pt-BR'>\n<head>\n"
-        "<meta charset='UTF-8'><meta name='viewport' content='width=device-width,initial-scale=1'>\n"
-        f"<title>Ghost-Recon | {alvo}</title>\n"
-        "<style>\n"
-        "body{font-family:monospace;background:#0d1117;color:#c9d1d9;margin:0;padding:20px}\n"
-        "h1{color:#58a6ff;border-bottom:1px solid #30363d;padding-bottom:10px}\n"
-        "h2{color:#79c0ff;margin-top:0}\n"
-        "table{width:100%;border-collapse:collapse;margin-top:8px}\n"
-        "th{background:#161b22;color:#58a6ff;padding:7px;text-align:left;border:1px solid #30363d}\n"
-        "td{padding:5px 8px;border:1px solid #21262d;word-break:break-all;font-size:.9em}\n"
-        "tr:nth-child(even){background:#161b22}\n"
-        "section{background:#161b22;border:1px solid #30363d;border-radius:6px;"
-        "padding:14px;margin-bottom:16px}\n"
-        ".badge{padding:2px 8px;border-radius:3px;font-size:.75em;margin-left:8px}\n"
-        ".critico{background:#da3633;color:#fff}\n"
-        ".vazio{color:#6e7681;font-style:italic;font-size:.9em}\n"
-        ".meta{color:#8b949e;font-size:.85em;margin-bottom:16px}\n"
-        "</style></head>\n<body>\n"
-        f"<h1>Ghost-Recon v{VERSAO} | {alvo}</h1>\n"
-        f"<p class='meta'>Scan: {ts}</p>\n"
-        + "".join(secoes)
-        + "\n<footer style='margin-top:32px;color:#6e7681;font-size:.8em'>"
-          "By Gh0st-Bx1 | github.com/Ghost-Bx1</footer>\n</body>\n</html>"
+    # --- Entities tab ---
+    def _entity_row(tipo, label, detalhe=""):
+        return f"<tr><td class='ent-type ent-{tipo}'>{tipo.upper()}</td><td>{label}</td><td class='ent-detail'>{detalhe}</td></tr>"
+
+    entities_rows = ""
+    for n in nodes:
+        entities_rows += _entity_row(n["type"], n["label"], n.get("extra", ""))
+
+    entities_html = (
+        "<table class='ent-table'><thead><tr><th>Tipo</th><th>Entidade</th><th>Detalhe</th></tr></thead>"
+        f"<tbody>{entities_rows}</tbody></table>"
     )
+
+    # --- Dorks tab ---
+    dorks_html = ""
+    if "dorks" in resultados:
+        d = resultados["dorks"]
+        for engine, queries in d.items():
+            if not isinstance(queries, list):
+                continue
+            dorks_html += f"<div class='dork-section'><h3 class='dork-engine'>{engine.upper()}</h3><ul class='dork-list'>"
+            for q in queries:
+                safe_q = q.replace("&", "&amp;").replace("<", "&lt;")
+                dorks_html += f"<li><code class='dork-query'>{safe_q}</code><button class='copy-btn' onclick=\"copyDork(this)\">Copiar</button></li>"
+            dorks_html += "</ul></div>"
+    if not dorks_html:
+        dorks_html = "<p class='vazio'>Execute com --dorks para gerar queries.</p>"
+
+    # --- Summary tab ---
+    def _sumline(label, val, cls=""):
+        return f"<div class='sum-row'><span class='sum-label'>{label}</span><span class='sum-val {cls}'>{val}</span></div>"
+
+    sumario_html = "<div class='sumario-grid'>"
+    sumario_html += _sumline("Alvo", alvo)
+    sumario_html += _sumline("Scan", ts)
+    sumario_html += _sumline("Versao", versao)
+    if "dns" in resultados:
+        ips = resultados["dns"].get("registros", {}).get("A", [])
+        sumario_html += _sumline("IPs", ", ".join(ips[:4]) if ips else "N/D")
+    if "ssl" in resultados:
+        cert = resultados["ssl"].get("certificado", {})
+        dias = cert.get("dias_restantes", "?")
+        sumario_html += _sumline("SSL expira em", f"{dias} dias", "ok" if isinstance(dias, int) and dias > 30 else "warn")
+    if "http" in resultados:
+        techs = resultados["http"].get("tecnologias", [])
+        sumario_html += _sumline("Tecnologias", ", ".join(techs[:6]) if techs else "N/D")
+        wafs = resultados["http"].get("waf", [])
+        sumario_html += _sumline("WAF/CDN", ", ".join(w["nome"] for w in wafs) if wafs else "Nenhum")
+    if "portas" in resultados:
+        abertas = resultados["portas"].get("abertas", [])
+        sumario_html += _sumline("Portas abertas", str(len(abertas)))
+    if "subdomains" in resultados:
+        subs = resultados["subdomains"].get("encontrados", [])
+        sumario_html += _sumline("Subdomains", str(len(subs)))
+    if "cloud" in resultados:
+        prov = resultados["cloud"].get("provedor", "?")
+        sumario_html += _sumline("Cloud", prov)
+    sumario_html += "</div>"
+
+    # Total entities / findings count
+    n_findings = achados_html.count("finding-card")
+    n_entities = len(nodes)
+
+    html = f"""<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ghost-Recon v{versao} | {alvo}</title>
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<style>
+:root{{
+  --bg:#0a0e17;--bg2:#0f1623;--bg3:#151d2e;--border:#1e2d45;
+  --cyan:#00e5ff;--pink:#ff2d55;--green:#1aff8a;--yellow:#ffd60a;
+  --text:#c8d6e5;--text2:#8899aa;--text3:#556677;
+  --sev-alta:#ff2d55;--sev-media:#ffd60a;--sev-baixa:#1aff8a;--sev-info:#00e5ff;
+}}
+*{{box-sizing:border-box;margin:0;padding:0}}
+body{{font-family:'Segoe UI',system-ui,monospace;background:var(--bg);color:var(--text);min-height:100vh}}
+/* Header */
+.header{{background:var(--bg2);border-bottom:1px solid var(--border);padding:14px 24px;display:flex;align-items:center;gap:16px}}
+.header-logo{{color:var(--cyan);font-size:1.3em;font-weight:700;letter-spacing:.05em;font-family:monospace}}
+.header-logo span{{color:var(--pink)}}
+.header-target{{color:var(--text);font-size:.95em}}
+.header-target b{{color:var(--cyan)}}
+.header-ts{{color:var(--text3);font-size:.8em;margin-left:auto}}
+.header-stats{{display:flex;gap:12px;margin-left:auto}}
+.stat-pill{{background:var(--bg3);border:1px solid var(--border);border-radius:20px;padding:4px 12px;font-size:.8em;color:var(--text2)}}
+.stat-pill b{{color:var(--cyan)}}
+/* Tabs */
+.tabs{{background:var(--bg2);border-bottom:1px solid var(--border);display:flex;padding:0 24px;gap:4px}}
+.tab{{padding:10px 18px;font-size:.88em;cursor:pointer;color:var(--text3);border-bottom:2px solid transparent;transition:all .2s;user-select:none}}
+.tab:hover{{color:var(--text)}}
+.tab.active{{color:var(--cyan);border-bottom-color:var(--cyan)}}
+/* Content */
+.content{{padding:24px;max-width:1400px;margin:0 auto}}
+.tab-pane{{display:none}}
+.tab-pane.active{{display:block}}
+/* Findings */
+.findings-grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px}}
+.finding-card{{background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:14px;border-left:3px solid var(--border);transition:box-shadow .2s}}
+.finding-card:hover{{box-shadow:0 0 16px rgba(0,229,255,.08)}}
+.finding-card.sev-alta{{border-left-color:var(--sev-alta)}}
+.finding-card.sev-media{{border-left-color:var(--sev-media)}}
+.finding-card.sev-baixa{{border-left-color:var(--sev-baixa)}}
+.finding-card.sev-info{{border-left-color:var(--sev-info)}}
+.finding-header{{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}}
+.finding-title{{font-size:.93em;font-weight:600;color:var(--text)}}
+.sev-badge{{font-size:.7em;padding:2px 8px;border-radius:12px;font-weight:700;letter-spacing:.05em}}
+.sev-alta .sev-badge,.sev-badge.sev-alta{{background:rgba(255,45,85,.2);color:var(--sev-alta);border:1px solid var(--sev-alta)}}
+.sev-media .sev-badge,.sev-badge.sev-media{{background:rgba(255,214,10,.15);color:var(--sev-media);border:1px solid var(--sev-media)}}
+.sev-baixa .sev-badge,.sev-badge.sev-baixa{{background:rgba(26,255,138,.15);color:var(--sev-baixa);border:1px solid var(--sev-baixa)}}
+.finding-body{{font-size:.83em;color:var(--text2);line-height:1.6}}
+.finding-tags{{margin-top:8px;display:flex;flex-wrap:wrap;gap:4px}}
+.tag{{background:rgba(0,229,255,.08);border:1px solid rgba(0,229,255,.2);color:var(--cyan);padding:1px 7px;border-radius:3px;font-size:.72em}}
+.no-findings{{color:var(--sev-baixa);text-align:center;padding:40px;font-size:1em}}
+/* Map / D3 */
+#graph-container{{background:var(--bg2);border:1px solid var(--border);border-radius:10px;overflow:hidden;position:relative}}
+#graph-container svg{{width:100%;height:600px;display:block}}
+.node circle{{stroke-width:2;cursor:pointer;transition:r .15s}}
+.node text{{fill:var(--text2);font-size:11px;pointer-events:none;font-family:monospace}}
+.link{{stroke:rgba(200,214,229,.12);stroke-width:1.2}}
+.link-label{{fill:var(--text3);font-size:9px;font-family:monospace}}
+.graph-legend{{position:absolute;top:12px;right:12px;background:rgba(10,14,23,.85);border:1px solid var(--border);border-radius:8px;padding:12px 14px}}
+.legend-item{{display:flex;align-items:center;gap:8px;font-size:.78em;color:var(--text2);margin-bottom:4px}}
+.legend-dot{{width:10px;height:10px;border-radius:50%;flex-shrink:0}}
+.graph-toolbar{{display:flex;gap:8px;padding:10px 16px;background:var(--bg3);border-bottom:1px solid var(--border)}}
+.graph-btn{{background:var(--bg2);border:1px solid var(--border);color:var(--text2);padding:4px 12px;border-radius:4px;cursor:pointer;font-size:.8em;transition:all .15s}}
+.graph-btn:hover{{border-color:var(--cyan);color:var(--cyan)}}
+/* Entities */
+.ent-table{{width:100%;border-collapse:collapse;font-size:.86em}}
+.ent-table th{{background:var(--bg3);color:var(--cyan);padding:8px 10px;text-align:left;border-bottom:1px solid var(--border);font-weight:600;letter-spacing:.03em}}
+.ent-table td{{padding:7px 10px;border-bottom:1px solid rgba(30,45,69,.7);vertical-align:top}}
+.ent-table tr:hover td{{background:var(--bg3)}}
+.ent-type{{font-size:.72em;font-weight:700;padding:2px 7px;border-radius:3px;text-align:center;white-space:nowrap}}
+.ent-domain{{background:rgba(0,229,255,.15);color:var(--cyan)}}
+.ent-ip{{background:rgba(100,160,255,.15);color:#64a0ff}}
+.ent-subdomain{{background:rgba(100,130,255,.15);color:#8294ff}}
+.ent-dns{{background:rgba(0,229,255,.12);color:#88ddff}}
+.ent-asn{{background:rgba(0,229,255,.12);color:var(--cyan)}}
+.ent-org{{background:rgba(255,45,85,.15);color:var(--pink)}}
+.ent-service{{background:rgba(100,160,255,.12);color:#64a0ff}}
+.ent-tech{{background:rgba(26,255,138,.12);color:var(--green)}}
+.ent-waf{{background:rgba(255,214,10,.12);color:var(--yellow)}}
+.ent-cve{{background:rgba(255,45,85,.2);color:var(--pink)}}
+.ent-cloud{{background:rgba(0,229,255,.12);color:var(--cyan)}}
+.ent-email{{background:rgba(255,214,10,.12);color:var(--yellow)}}
+.ent-txt{{background:rgba(200,214,229,.08);color:var(--text3)}}
+.ent-graphql{{background:rgba(255,45,85,.12);color:#ff88aa}}
+.ent-sourcemap{{background:rgba(255,165,0,.12);color:#ffaa44}}
+.ent-detail{{color:var(--text3);font-size:.8em}}
+/* Dorks */
+.dork-section{{margin-bottom:24px}}
+.dork-engine{{color:var(--cyan);font-size:.9em;margin-bottom:10px;text-transform:uppercase;letter-spacing:.08em}}
+.dork-list{{list-style:none;display:flex;flex-direction:column;gap:6px}}
+.dork-list li{{display:flex;align-items:center;gap:10px;background:var(--bg2);border:1px solid var(--border);border-radius:6px;padding:8px 12px}}
+.dork-query{{font-size:.82em;color:var(--text);flex:1;word-break:break-all}}
+.copy-btn{{background:var(--bg3);border:1px solid var(--border);color:var(--text3);padding:3px 10px;border-radius:4px;cursor:pointer;font-size:.74em;white-space:nowrap;transition:all .15s}}
+.copy-btn:hover{{border-color:var(--cyan);color:var(--cyan)}}
+/* Sumario */
+.sumario-grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}}
+.sum-row{{background:var(--bg2);border:1px solid var(--border);border-radius:7px;padding:12px 14px;display:flex;flex-direction:column;gap:4px}}
+.sum-label{{font-size:.75em;color:var(--text3);text-transform:uppercase;letter-spacing:.06em}}
+.sum-val{{font-size:.95em;color:var(--text);font-weight:500}}
+.sum-val.ok{{color:var(--green)}}
+.sum-val.warn{{color:var(--yellow)}}
+.vazio{{color:var(--text3);font-style:italic;font-size:.9em;padding:20px 0}}
+</style>
+</head>
+<body>
+<div class="header">
+  <div class="header-logo">Ghost<span>-Recon</span></div>
+  <div class="header-target">Alvo: <b>{alvo}</b></div>
+  <div class="header-stats">
+    <span class="stat-pill"><b>{n_findings}</b> achados</span>
+    <span class="stat-pill"><b>{n_entities}</b> entidades</span>
+  </div>
+  <div class="header-ts">{ts}</div>
+</div>
+
+<div class="tabs">
+  <div class="tab active" onclick="showTab('achados',this)">Achados</div>
+  <div class="tab" onclick="showTab('mapa',this)">Mapa</div>
+  <div class="tab" onclick="showTab('entidades',this)">Entidades</div>
+  <div class="tab" onclick="showTab('dorks',this)">Dorks</div>
+  <div class="tab" onclick="showTab('sumario',this)">Sumario</div>
+</div>
+
+<div class="content">
+
+  <div class="tab-pane active" id="pane-achados">
+    <div class="findings-grid">
+      {achados_html}
+    </div>
+  </div>
+
+  <div class="tab-pane" id="pane-mapa">
+    <div id="graph-container">
+      <div class="graph-toolbar">
+        <button class="graph-btn" onclick="resetZoom()">Reset Zoom</button>
+        <button class="graph-btn" onclick="toggleLabels()">Toggle Labels</button>
+        <button class="graph-btn" onclick="toggleLinkLabels()">Link Labels</button>
+        <span style="margin-left:auto;font-size:.78em;color:var(--text3)">Arraste nos, scroll para zoom, clique para fixar</span>
+      </div>
+      <svg id="graph-svg"></svg>
+      <div class="graph-legend" id="graph-legend"></div>
+    </div>
+  </div>
+
+  <div class="tab-pane" id="pane-entidades">
+    {entities_html}
+  </div>
+
+  <div class="tab-pane" id="pane-dorks">
+    {dorks_html}
+  </div>
+
+  <div class="tab-pane" id="pane-sumario">
+    {sumario_html}
+  </div>
+
+</div>
+
+<script>
+// Tabs
+function showTab(id, el) {{
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById('pane-' + id).classList.add('active');
+  if (id === 'mapa' && !window._graphInit) {{ initGraph(); window._graphInit = true; }}
+}}
+
+// Copy dork
+function copyDork(btn) {{
+  const code = btn.previousElementSibling.textContent;
+  navigator.clipboard.writeText(code).then(() => {{
+    btn.textContent = 'Copiado!'; btn.style.color = 'var(--green)';
+    setTimeout(() => {{ btn.textContent = 'Copiar'; btn.style.color = ''; }}, 1500);
+  }}).catch(() => {{
+    const ta = document.createElement('textarea');
+    ta.value = code; document.body.appendChild(ta);
+    ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
+    btn.textContent = 'Copiado!'; btn.style.color = 'var(--green)';
+    setTimeout(() => {{ btn.textContent = 'Copiar'; btn.style.color = ''; }}, 1500);
+  }});
+}}
+
+// D3 Force Graph
+const GRAPH_DATA = {graph_data};
+
+const NODE_COLORS = {{
+  domain:'#00e5ff', ip:'#64a0ff', subdomain:'#8294ff', dns:'#88ddff',
+  asn:'#00e5ff', org:'#ff2d55', service:'#64a0ff', tech:'#1aff8a',
+  waf:'#ffd60a', cve:'#ff2d55', cloud:'#00e5ff', email:'#ffd60a',
+  txt:'#556677', graphql:'#ff88aa', sourcemap:'#ffaa44'
+}};
+
+const NODE_RADII = {{
+  domain:16, ip:10, subdomain:9, dns:8, asn:11, org:10,
+  service:8, tech:8, waf:9, cve:10, cloud:9, email:8,
+  txt:7, graphql:8, sourcemap:7
+}};
+
+let svg, simulation, linkGroup, nodeGroup, labelGroup, linkLabelGroup;
+let showLabels = true, showLinkLabels = false;
+let zoom;
+
+function initGraph() {{
+  const container = document.getElementById('graph-container');
+  const svgEl = document.getElementById('graph-svg');
+  const W = container.clientWidth;
+  const H = 600;
+
+  svg = d3.select(svgEl).attr('viewBox', [0,0,W,H]);
+
+  zoom = d3.zoom().scaleExtent([0.2, 4]).on('zoom', (e) => {{
+    g.attr('transform', e.transform);
+  }});
+  svg.call(zoom);
+
+  const g = svg.append('g');
+
+  simulation = d3.forceSimulation(GRAPH_DATA.nodes)
+    .force('link', d3.forceLink(GRAPH_DATA.links).id(d => d.id).distance(d => {{
+      const src = GRAPH_DATA.nodes.find(n => n.id === (d.source.id !== undefined ? d.source.id : d.source));
+      const tgt = GRAPH_DATA.nodes.find(n => n.id === (d.target.id !== undefined ? d.target.id : d.target));
+      if (!src || !tgt) return 80;
+      if (src.type === 'domain' || tgt.type === 'domain') return 100;
+      return 70;
+    }}))
+    .force('charge', d3.forceManyBody().strength(-220))
+    .force('center', d3.forceCenter(W/2, H/2))
+    .force('collision', d3.forceCollide().radius(d => NODE_RADII[d.type] || 9 + 4));
+
+  linkGroup = g.append('g').attr('class','links');
+  linkLabelGroup = g.append('g').attr('class','link-labels');
+  nodeGroup = g.append('g').attr('class','nodes');
+  labelGroup = g.append('g').attr('class','node-labels');
+
+  const link = linkGroup.selectAll('line')
+    .data(GRAPH_DATA.links).join('line').attr('class','link');
+
+  const linklabel = linkLabelGroup.selectAll('text')
+    .data(GRAPH_DATA.links).join('text')
+    .attr('class','link-label').attr('text-anchor','middle')
+    .text(d => d.label).style('display', showLinkLabels ? 'block' : 'none');
+
+  const node = nodeGroup.selectAll('.node')
+    .data(GRAPH_DATA.nodes).join('g').attr('class','node')
+    .call(d3.drag()
+      .on('start', (e, d) => {{ if (!e.active) simulation.alphaTarget(.3).restart(); d.fx=d.x; d.fy=d.y; }})
+      .on('drag',  (e, d) => {{ d.fx=e.x; d.fy=e.y; }})
+      .on('end',   (e, d) => {{ if (!e.active) simulation.alphaTarget(0); d.fx=null; d.fy=null; }}))
+    .on('click', (e, d) => {{
+      if (d.fx !== null && d.fx !== undefined) {{ d.fx=null; d.fy=null; }} else {{ d.fx=d.x; d.fy=d.y; }}
+      simulation.alpha(.1).restart();
+    }});
+
+  node.append('circle')
+    .attr('r', d => NODE_RADII[d.type] || 9)
+    .attr('fill', d => NODE_COLORS[d.type] || '#888')
+    .attr('fill-opacity', .85)
+    .attr('stroke', d => NODE_COLORS[d.type] || '#888')
+    .attr('stroke-opacity', .4);
+
+  const label = labelGroup.selectAll('text')
+    .data(GRAPH_DATA.nodes).join('text')
+    .attr('text-anchor','middle').attr('dy','1.4em').attr('font-size',10)
+    .attr('fill', d => NODE_COLORS[d.type] || '#8899aa')
+    .text(d => d.label.length > 22 ? d.label.slice(0,20) + '..' : d.label)
+    .style('display', showLabels ? 'block' : 'none');
+
+  // Tooltip
+  const tooltip = d3.select('body').append('div')
+    .style('position','fixed').style('background','rgba(10,14,23,.95)')
+    .style('border','1px solid #1e2d45').style('border-radius','7px')
+    .style('padding','8px 12px').style('font-size','12px')
+    .style('color','#c8d6e5').style('pointer-events','none')
+    .style('opacity',0).style('z-index',9999).style('max-width','280px');
+
+  node.on('mouseover', (e, d) => {{
+    tooltip.html('<b>' + d.label + '</b><br><span style="color:#8899aa">' + d.type + '</span>' + (d.extra ? '<br>' + d.extra : ''))
+      .style('opacity',1).style('left',(e.clientX+14)+'px').style('top',(e.clientY-10)+'px');
+  }}).on('mousemove', (e) => {{
+    tooltip.style('left',(e.clientX+14)+'px').style('top',(e.clientY-10)+'px');
+  }}).on('mouseout', () => {{ tooltip.style('opacity',0); }});
+
+  simulation.on('tick', () => {{
+    link.attr('x1', d=>d.source.x).attr('y1', d=>d.source.y)
+        .attr('x2', d=>d.target.x).attr('y2', d=>d.target.y);
+    linklabel.attr('x', d=>(d.source.x+d.target.x)/2).attr('y', d=>(d.source.y+d.target.y)/2);
+    node.attr('transform', d=>`translate(${{d.x}},${{d.y}})`);
+    label.attr('x', d=>d.x).attr('y', d=>d.y);
+  }});
+
+  // Legend
+  const legendEl = document.getElementById('graph-legend');
+  const typesShown = [...new Set(GRAPH_DATA.nodes.map(n => n.type))];
+  legendEl.innerHTML = typesShown.map(t =>
+    `<div class="legend-item"><div class="legend-dot" style="background:${{NODE_COLORS[t]||'#888'}}"></div>${{t}}</div>`
+  ).join('');
+}}
+
+function resetZoom() {{
+  if (svg && zoom) svg.transition().duration(500).call(zoom.transform, d3.zoomIdentity);
+}}
+function toggleLabels() {{
+  showLabels = !showLabels;
+  if (labelGroup) labelGroup.selectAll('text').style('display', showLabels ? 'block' : 'none');
+}}
+function toggleLinkLabels() {{
+  showLinkLabels = !showLinkLabels;
+  if (linkLabelGroup) linkLabelGroup.selectAll('text').style('display', showLinkLabels ? 'block' : 'none');
+}}
+</script>
+</body>
+</html>"""
+
     try:
         with open(output_file, "w", encoding="utf-8") as f:
             f.write(html)
@@ -2841,6 +3623,351 @@ def extrair_secrets_js(url, stealth=False, proxy=None, timeout=10, verbose=False
 
 
 # ==============================================================================
+# MODULO: CLOUD PROVIDER DETECTION
+# ==============================================================================
+
+_CLOUD_PATTERNS = {
+    "Cloudflare": {
+        "cname": ["cloudflare.net", "cloudflare.com"],
+        "asn_prefix": ["AS13335", "AS209242"],
+        "headers": ["cf-ray", "cf-cache-status"],
+    },
+    "AWS CloudFront": {
+        "cname": ["cloudfront.net"],
+        "asn_prefix": ["AS16509"],
+        "headers": ["x-amz-cf-id"],
+    },
+    "AWS EC2 / Elastic IP": {
+        "cname": ["amazonaws.com", "compute.amazonaws.com"],
+        "asn_prefix": ["AS14618", "AS16509"],
+        "headers": ["x-amzn-requestid"],
+    },
+    "Google Cloud / GCP": {
+        "cname": ["googleusercontent.com", "googleapis.com"],
+        "asn_prefix": ["AS15169"],
+        "headers": ["x-guploader-uploadid", "x-cloud-trace-context"],
+    },
+    "Azure": {
+        "cname": ["azurewebsites.net", "cloudapp.azure.com", "trafficmanager.net",
+                  "blob.core.windows.net", "azureedge.net"],
+        "asn_prefix": ["AS8075"],
+        "headers": ["x-ms-request-id", "x-azure-ref"],
+    },
+    "Vercel": {
+        "cname": ["vercel.app", "now.sh"],
+        "asn_prefix": [],
+        "headers": ["x-vercel-id", "x-vercel-cache"],
+    },
+    "Netlify": {
+        "cname": ["netlify.app", "netlify.com"],
+        "asn_prefix": [],
+        "headers": ["x-nf-request-id"],
+    },
+    "GitHub Pages": {
+        "cname": ["github.io", "githubusercontent.com"],
+        "asn_prefix": ["AS36459"],
+        "headers": [],
+    },
+    "Heroku": {
+        "cname": ["herokuapp.com", "herokuapp.com"],
+        "asn_prefix": [],
+        "headers": ["x-dyno"],
+    },
+    "DigitalOcean": {
+        "cname": ["digitaloceanspaces.com"],
+        "asn_prefix": ["AS14061"],
+        "headers": [],
+    },
+    "Hetzner": {
+        "cname": [],
+        "asn_prefix": ["AS24940"],
+        "headers": [],
+    },
+    "OVH": {
+        "cname": ["ovh.net", "ovhcloud.com"],
+        "asn_prefix": ["AS16276"],
+        "headers": [],
+    },
+    "Fastly": {
+        "cname": ["fastly.net"],
+        "asn_prefix": ["AS54113"],
+        "headers": ["x-fastly-request-id", "x-served-by"],
+    },
+    "Akamai": {
+        "cname": ["akamaiedge.net", "akamaihd.net", "akamaitechnologies.com"],
+        "asn_prefix": ["AS20940"],
+        "headers": ["x-akamai-transformed"],
+    },
+    "Firebase / Google": {
+        "cname": ["firebaseapp.com", "web.app"],
+        "asn_prefix": ["AS15169"],
+        "headers": [],
+    },
+}
+
+def recon_cloud_provider(dominio, cname_list=None, asn_info=None, http_headers=None, verbose=False):
+    """Detecta provedor de cloud/hosting a partir de CNAME, ASN e headers HTTP."""
+    resultado = {"dominio": dominio, "provedores": [], "cnames": cname_list or []}
+    detectados = {}
+
+    cnames_str = " ".join(cname_list or []).lower()
+    asn_str = str(asn_info or "").lower()
+    headers_lower = {k.lower(): v for k, v in (http_headers or {}).items()}
+
+    for provedor, pats in _CLOUD_PATTERNS.items():
+        score = 0
+        evidencias = []
+        for c in pats.get("cname", []):
+            if c.lower() in cnames_str:
+                score += 3
+                evidencias.append(f"CNAME: {c}")
+        for a in pats.get("asn_prefix", []):
+            if a.lower() in asn_str:
+                score += 2
+                evidencias.append(f"ASN: {a}")
+        for h in pats.get("headers", []):
+            if h.lower() in headers_lower:
+                score += 2
+                evidencias.append(f"Header: {h}")
+        if score >= 2:
+            detectados[provedor] = {"score": score, "evidencias": evidencias}
+
+    for nome, info in sorted(detectados.items(), key=lambda x: -x[1]["score"]):
+        resultado["provedores"].append({"nome": nome, "evidencias": info["evidencias"]})
+        _log(f"Cloud: {nome} ({', '.join(info['evidencias'][:2])})", "ACHADO")
+
+    if not resultado["provedores"]:
+        _log("Nenhum provedor cloud identificado com precisao", "INFO")
+
+    return resultado
+
+
+# ==============================================================================
+# MODULO: GRAPHQL DETECTION
+# ==============================================================================
+
+_GRAPHQL_PATHS = [
+    "/graphql", "/api/graphql", "/graphiql", "/v1/graphql", "/v2/graphql",
+    "/gql", "/api/gql", "/query", "/graphql/console", "/graphql/playground",
+    "/playground", "/explorer", "/altair",
+]
+_GRAPHQL_INTROSPECTION = (
+    '{"query":"{ __schema { queryType { name } types { name kind } } }"}'
+)
+
+def recon_graphql(url, stealth=False, proxy=None, timeout=10, verbose=False):
+    """Detecta endpoints GraphQL e tenta introspection."""
+    resultado = {"url": url, "endpoints": [], "introspection_aberta": False, "tipos": []}
+    if not url.startswith("http"):
+        url = "https://" + url
+    base = url.rstrip("/")
+
+    for path in _GRAPHQL_PATHS:
+        full = base + path
+        try:
+            status, body, headers = _http_get_simple(full, timeout=timeout, proxy=proxy)
+            if status in (200, 400, 405):
+                body_low = body.lower() if body else ""
+                if any(k in body_low for k in ["graphql", "__schema", "\"data\"", "playground",
+                                                "graphiql", "query", "mutation"]):
+                    resultado["endpoints"].append({"path": path, "status": status})
+                    _log(f"GraphQL endpoint: {path} [{status}]", "ACHADO")
+                    # Tentar introspection via POST
+                    if REQUESTS_OK:
+                        try:
+                            import requests as _req
+                            r = _req.post(full, data=_GRAPHQL_INTROSPECTION,
+                                          headers={"Content-Type": "application/json",
+                                                   "User-Agent": USER_AGENTS[0]},
+                                          timeout=timeout, verify=False)
+                            if r.status_code == 200 and "__schema" in r.text:
+                                resultado["introspection_aberta"] = True
+                                _log(f"GraphQL introspection ABERTA em {path} - schema exposto!", "CRITICO")
+                                try:
+                                    tipos = [t["name"] for t in
+                                             r.json().get("data", {}).get("__schema", {}).get("types", [])
+                                             if t.get("name") and not t["name"].startswith("__")]
+                                    resultado["tipos"] = tipos[:30]
+                                    if tipos:
+                                        _log(f"Tipos GraphQL: {', '.join(tipos[:8])}", "INFO")
+                                except Exception:
+                                    pass
+                        except Exception:
+                            pass
+        except Exception:
+            pass
+
+    if not resultado["endpoints"]:
+        _log("Nenhum endpoint GraphQL encontrado", "INFO")
+    return resultado
+
+
+# ==============================================================================
+# MODULO: SOURCE MAP EXPOSURE
+# ==============================================================================
+
+def recon_sourcemaps(url, stealth=False, proxy=None, timeout=10, verbose=False):
+    """Detecta arquivos .js.map expostos que revelam codigo-fonte original."""
+    resultado = {"url": url, "mapas_expostos": [], "js_analisados": 0}
+    if not REQUESTS_OK:
+        return resultado
+    if not url.startswith("http"):
+        url = "https://" + url
+
+    import requests as _req
+    sess = _get_session(proxy, timeout)
+    ua = _get_ua(stealth)
+
+    try:
+        r = sess.get(url, headers={"User-Agent": ua}, timeout=timeout)
+        html = r.text
+        base = "/".join(url.split("/")[:3])
+    except Exception as e:
+        _log(f"Sourcemaps: erro ao buscar pagina: {e}", "ERRO")
+        return resultado
+
+    js_refs = re.findall(r'src=["\']([^"\']+\.js[^"\']{0,60})["\']', html, re.IGNORECASE)
+    js_urls = []
+    for js in js_refs[:25]:
+        if js.startswith("http"):
+            js_urls.append(js)
+        elif js.startswith("//"):
+            js_urls.append("https:" + js)
+        elif js.startswith("/"):
+            js_urls.append(base + js)
+        else:
+            js_urls.append(url.rstrip("/") + "/" + js)
+
+    for js_url in js_urls[:20]:
+        resultado["js_analisados"] += 1
+        # Checar header SourceMappingURL no proprio arquivo JS
+        try:
+            r_js = sess.get(js_url, headers={"User-Agent": ua}, timeout=timeout)
+            content = r_js.text[:100000]
+            map_ref = None
+            m = re.search(r'//# sourceMappingURL=([^\s]+)', content)
+            if m:
+                map_ref = m.group(1).strip()
+            else:
+                map_url = js_url + ".map"
+                # Tentar .js.map diretamente
+                try:
+                    r_map = sess.get(map_url, headers={"User-Agent": ua}, timeout=timeout)
+                    if r_map.status_code == 200 and "mappings" in r_map.text:
+                        map_ref = map_url
+                except Exception:
+                    pass
+
+            if map_ref:
+                if not map_ref.startswith("http"):
+                    map_ref = base + "/" + map_ref.lstrip("/")
+                try:
+                    r_map = sess.get(map_ref, headers={"User-Agent": ua}, timeout=timeout)
+                    if r_map.status_code == 200 and "mappings" in r_map.text:
+                        js_nome = js_url.split("/")[-1][:50]
+                        resultado["mapas_expostos"].append({
+                            "js": js_url, "mapa": map_ref, "tamanho": len(r_map.content)
+                        })
+                        _log(f"SOURCE MAP EXPOSTO: {js_nome} -> {map_ref}", "CRITICO")
+                        try:
+                            m_data = r_map.json()
+                            fontes = m_data.get("sources", [])[:10]
+                            if fontes:
+                                _log(f"  Fontes reveladas: {', '.join(fontes[:4])}", "ALERTA")
+                        except Exception:
+                            pass
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
+    if not resultado["mapas_expostos"]:
+        _log(f"Nenhum source map exposto em {resultado['js_analisados']} arquivo(s) JS", "OK")
+    else:
+        _log(f"{len(resultado['mapas_expostos'])} source map(s) exposto(s) - codigo-fonte versionado acessivel!", "CRITICO")
+    return resultado
+
+
+# ==============================================================================
+# MODULO: DORK GENERATOR
+# ==============================================================================
+
+def gerar_dorks(dominio, verbose=False):
+    """Gera dorks para Google, Bing e GitHub (nao executa busca, apenas gera as queries)."""
+    resultado = {"dominio": dominio, "google": [], "bing": [], "github": [], "shodan": []}
+    d = dominio
+
+    resultado["google"] = [
+        f'site:{d} filetype:env',
+        f'site:{d} filetype:sql',
+        f'site:{d} filetype:log',
+        f'site:{d} filetype:bak',
+        f'site:{d} filetype:conf',
+        f'site:{d} filetype:cfg',
+        f'site:{d} filetype:xml inurl:config',
+        f'site:{d} inurl:admin',
+        f'site:{d} inurl:login',
+        f'site:{d} inurl:dashboard',
+        f'site:{d} inurl:wp-admin',
+        f'site:{d} inurl:phpmyadmin',
+        f'site:{d} inurl:api',
+        f'site:{d} inurl:swagger',
+        f'site:{d} inurl:graphql',
+        f'site:{d} inurl:debug',
+        f'site:{d} inurl:test',
+        f'site:{d} intitle:"index of"',
+        f'site:{d} intitle:"500 Internal Server Error"',
+        f'site:{d} "DB_PASSWORD" OR "DB_HOST" OR "SECRET_KEY"',
+        f'site:{d} ext:php inurl:upload',
+        f'site:{d} intext:"powered by" inurl:readme',
+        f'"@{d}" email',
+        f'site:{d} filetype:pdf confidential',
+    ]
+
+    resultado["bing"] = [
+        f'domain:{d} filetype:env',
+        f'domain:{d} filetype:log',
+        f'domain:{d} inurl:admin',
+        f'domain:{d} inurl:backup',
+        f'domain:{d} "index of" "parent directory"',
+        f'domain:{d} inurl:config',
+        f'domain:{d} inurl:phpmyadmin',
+        f'domain:{d} "DB_PASSWORD"',
+    ]
+
+    base_nome = d.split(".")[0]
+    resultado["github"] = [
+        f'"{d}" password',
+        f'"{d}" api_key',
+        f'"{d}" secret_key',
+        f'"{d}" access_token',
+        f'"{d}" db_password',
+        f'"{base_nome}" credentials',
+        f'"{base_nome}" internal',
+        f'"{base_nome}" staging',
+        f'org:{base_nome} password',
+        f'user:{base_nome} token',
+    ]
+
+    resultado["shodan"] = [
+        f'hostname:{d}',
+        f'ssl.cert.subject.cn:"{d}"',
+        f'ssl.cert.subject.cn:"*.{d}"',
+        f'http.title:"{d}"',
+        f'org:"{base_nome}"',
+    ]
+
+    _log(f"Dorks gerados: {len(resultado['google'])} Google, {len(resultado['bing'])} Bing, "
+         f"{len(resultado['github'])} GitHub, {len(resultado['shodan'])} Shodan", "OK")
+    if verbose:
+        for q in resultado["google"][:5]:
+            _log(f"  Google: {q}", "INFO")
+        for q in resultado["github"][:5]:
+            _log(f"  GitHub: {q}", "INFO")
+    return resultado
+
+
+# ==============================================================================
 # ORQUESTRADOR PRINCIPAL
 # ==============================================================================
 
@@ -3068,6 +4195,35 @@ def escanear(dominio, args):
     elif getattr(args, "takeover", False) and not subs_list:
         _log("Takeover check requer --subdomains ou --ct primeiro", "ALERTA")
 
+    # Cloud Provider Detection
+    if executar_tudo or getattr(args, "cloud", False):
+        _secao("CLOUD PROVIDER DETECTION")
+        cnames = resultados.get("dns", {}).get("registros", {}).get("CNAME", [])
+        asn_info = resultados.get("asn", {}).get("asn", "")
+        http_headers = resultados.get("http", {}).get("headers", {})
+        resultados["cloud"] = recon_cloud_provider(
+            dominio_limpo, cname_list=cnames, asn_info=asn_info,
+            http_headers=http_headers, verbose=args.verbose)
+
+    # GraphQL Discovery
+    if executar_tudo or getattr(args, "graphql", False):
+        _secao("GRAPHQL DISCOVERY")
+        resultados["graphql"] = recon_graphql(
+            url, stealth=args.stealth, proxy=args.proxy,
+            timeout=args.timeout, verbose=args.verbose)
+
+    # JS Source Maps
+    if executar_tudo or getattr(args, "sourcemaps", False):
+        _secao("JS SOURCE MAPS")
+        resultados["sourcemaps"] = recon_sourcemaps(
+            url, stealth=args.stealth, proxy=args.proxy,
+            timeout=args.timeout, verbose=args.verbose)
+
+    # Dorks Generator
+    if executar_tudo or getattr(args, "dorks", False):
+        _secao("DORKS GENERATOR")
+        resultados["dorks"] = gerar_dorks(dominio_limpo, verbose=args.verbose)
+
     # Sumario final
     _secao("SUMARIO")
     _imprimir_sumario(resultados, dominio_limpo)
@@ -3127,6 +4283,30 @@ def _imprimir_sumario(resultados, dominio):
         ct_subs = resultados["ct_logs"].get("subdomains_ct", [])
         _log(f"CT logs: {len(ct_subs)} subdomains via certificados", "OK" if ct_subs else "INFO")
 
+    if "cloud" in resultados:
+        c = resultados["cloud"]
+        provedor = c.get("provedor", "Desconhecido")
+        confianca = c.get("confianca", "?")
+        _log(f"Cloud: {provedor} (confianca: {confianca})", "OK")
+
+    if "graphql" in resultados:
+        gql = resultados["graphql"]
+        endpoints = gql.get("endpoints_encontrados", [])
+        intro = gql.get("introspection_aberta", False)
+        if endpoints:
+            _log(f"GraphQL: {len(endpoints)} endpoint(s) encontrado(s)" + (" [INTROSPECTION ABERTA]" if intro else ""), "ACHADO" if intro else "OK")
+
+    if "sourcemaps" in resultados:
+        sm = resultados["sourcemaps"]
+        mapas = sm.get("mapas_encontrados", [])
+        if mapas:
+            _log(f"Source Maps: {len(mapas)} arquivo(s) .map expostos", "ACHADO")
+
+    if "dorks" in resultados:
+        d = resultados["dorks"]
+        total = sum(len(v) for v in d.values() if isinstance(v, list))
+        _log(f"Dorks gerados: {total} queries (Google/Bing/GitHub/Shodan)", "OK")
+
 
 # ==============================================================================
 # CLI
@@ -3167,6 +4347,10 @@ def main():
   \033[1m--takeover\033[0m         Deteccao de subdomain takeover
   \033[1m--wayback\033[0m          URLs arquivadas no Wayback Machine
   \033[1m--internetdb\033[0m       Dados Shodan/InternetDB para IP
+  \033[1m--cloud\033[0m            Detectar provedor cloud (AWS/GCP/Azure/CF/Vercel/etc)
+  \033[1m--graphql\033[0m          Descoberta de endpoints GraphQL + introspection
+  \033[1m--sourcemaps\033[0m       Buscar JS source maps expostos
+  \033[1m--dorks\033[0m            Gerar dorks Google/Bing/GitHub/Shodan para o alvo
 
 \033[92mOpcoes:\033[0m
   \033[1m-d / --dominio\033[0m     Dominio ou IP alvo (ex: exemplo.com)
@@ -3262,6 +4446,14 @@ def main():
                      help="Wayback Machine CDX API - colher URLs historicas (juicy paths, params)")
     grp.add_argument("--internetdb", action="store_true",
                      help="Shodan InternetDB enrichment por IP (gratis, sem API key)")
+    grp.add_argument("--cloud", action="store_true",
+                     help="Detectar provedor cloud (AWS/GCP/Azure/Cloudflare/Vercel/etc)")
+    grp.add_argument("--graphql", action="store_true",
+                     help="Descoberta de endpoints GraphQL e introspection")
+    grp.add_argument("--sourcemaps", action="store_true",
+                     help="Buscar JavaScript source maps expostos (.map files)")
+    grp.add_argument("--dorks", action="store_true",
+                     help="Gerar dorks Google/Bing/GitHub/Shodan para o alvo (passivo)")
 
     # Opcoes de porta
     grp_port = parser.add_argument_group("Opcoes de varredura de portas")
@@ -3340,6 +4532,10 @@ def main():
                getattr(args, "sensitive", False),
                getattr(args, "js_secrets", False),
                getattr(args, "takeover", False),
+               getattr(args, "cloud", False),
+               getattr(args, "graphql", False),
+               getattr(args, "sourcemaps", False),
+               getattr(args, "dorks", False),
                bool(getattr(args, "shodan_key", None))]
     if not any(modulos):
         print(BANNER)
